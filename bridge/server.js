@@ -94,11 +94,12 @@ function buildProviderEnv({ provider, apiKey, baseUrl, model }) {
         env.OPENAI_API_KEY = apiKey || 'lmstudio';
         if (model) env.OPENAI_MODEL = model;
     } else {
-        // openai, groq, openrouter, mistral, deepseek, xai, together, cerebras, fireworks, custom
+        // iecloudbase, openai, groq, openrouter, mistral, deepseek, xai, together, cerebras, fireworks, custom
         env.OPENCLAUDE_USE_OPENAI = '1';
-        const resolvedBase = baseUrl || PROVIDER_BASE_URLS[provider];
+        const resolvedBase = baseUrl || PROVIDER_BASE_URLS[provider] || (provider === 'iecloudbase' ? process.env.IECLOUDBASE_BASE_URL : '');
+        const resolvedKey = apiKey || (provider === 'iecloudbase' ? process.env.IECLOUDBASE_API_KEY : '');
         if (resolvedBase) env.OPENAI_BASE_URL = resolvedBase;
-        if (apiKey) env.OPENAI_API_KEY = apiKey;
+        if (resolvedKey) env.OPENAI_API_KEY = resolvedKey;
         if (model) env.OPENAI_MODEL = model;
     }
 
