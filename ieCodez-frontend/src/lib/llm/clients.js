@@ -2,6 +2,7 @@
 // Supports API-level reasoning_content/reasoning/thinking/thought AND live tag streaming (<think>, <thinking>)
 import { providerInfo } from './providers.js';
 import { getActivePluginInstructions } from '../plugins.js';
+import { loadDisabledEngines } from '../engines.js';
 
 export async function* readStreamLines(stream) {
     const reader = stream.getReader();
@@ -1159,6 +1160,7 @@ export class OpenClaudeClient extends BaseClient {
                     model: modelId && modelId !== 'openclaude-default' ? modelId : undefined,
                     mcpServers: Array.isArray(options.mcpServers) ? options.mcpServers : [],
                     connectorPermissions: options.connectorPermissions || {},
+                    disabledEngines: loadDisabledEngines(),
                     sessionId,
                 }));
             });

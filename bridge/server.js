@@ -1102,7 +1102,7 @@ wss.on('connection', (ws) => {
                     syncCliPermissions(effectiveCwd, data.connectorPermissions);
                 }
 
-                const enginesHint = getReadyEnginesPromptHint();
+                const enginesHint = getReadyEnginesPromptHint(data.disabledEngines);
                 const request = {
                     message: `${String(data.message || '')}${enginesHint}`,
                     working_directory: effectiveCwd,
@@ -1691,11 +1691,23 @@ function getCachedEnginesList(force = false) {
     return engines;
 }
 
-function getReadyEnginesPromptHint() {
-    const ready = getCachedEnginesList(false).filter(e => e.status === 'ready');
-    if (!ready.length) return '';
-    const summary = ready.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
-    return `\n\n[Available Execution Engines on Host: ${summary}. You CAN execute these engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py to build 3D geometry, PBR shader materials, .glb exports, and .png renders, then provide a http://127.0.0.1:3001/preview/<file> link).]`;
+function getReadyEnginesPromptHint(disabledEngines = []) {
+    const disabledSet = new Set(Array.isArray(disabledEngines) ? disabledEngines.map(String) : []);
+    const readyAll = getCachedEnginesList(false).filter(e => e.status === 'ready');
+    if (!readyAll.length) return '';
+    const enabled = readyAll.filter(e => !disabledSet.has(e.id));
+    const suspended = readyAll.filter(e => disabledSet.has(e.id));
+    const parts = [];
+    if (enabled.length) {
+        const summary = enabled.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
+        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py to build 3D geometry, PBR shader materials, .glb exports, and .png renders, then provide a http://127.0.0.1:3001/preview/<file> link).`);
+    } else {
+        parts.push('Available Execution Engines on Host: NONE (all installed engines are currently toggled OFF / suspended by the user). Do NOT invoke any execution engine CLIs.');
+    }
+    if (suspended.length) {
+        parts.push(`Suspended/Disabled Engines (DO NOT call or use these even though they are installed): ${suspended.map(e => `${e.name} (${e.resolvedCommand || e.command})`).join(', ')}.`);
+    }
+    return `\n\n[${parts.join(' ')}]`;
 }
 
 async function handleScanEngines(res) {

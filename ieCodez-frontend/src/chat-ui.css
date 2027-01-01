@@ -155,7 +155,8 @@
 .menu-panel.add-menu { width: auto; max-width: none; overflow: visible; padding: 0; background: transparent; border: 0; box-shadow: none; }
 .add-menu-shell { display: flex; align-items: flex-start; gap: 6px; position: relative; }
 .add-menu-main { width: 228px; background: var(--chat-surface); border: 1px solid var(--chat-border); border-radius: 12px; padding: 5px; box-shadow: 0 5px 22px #0002; }
-.add-menu-main button[role^=menuitem] span, .add-submenu button[role^=menuitem] span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-menu-main button[role^=menuitem] > span:not(.connector-badges-row):not(.connector-letter-badge):not(.connector-switch),
+.add-submenu button[role^=menuitem] > span:not(.connector-badges-row):not(.connector-letter-badge):not(.connector-switch) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-menu-main button.is-sub-open { background: var(--bg-tertiary); }
 .menu-kbd { margin-left: auto; font-family: inherit; font-size: 11px; color: var(--text-tertiary); }
 .menu-arrow { margin-left: auto; color: var(--text-tertiary); }
@@ -276,8 +277,10 @@
 :root.dark .danger-text { color: #f39a8f !important; }
 .field-label, .settings-field label { display: block; font-weight: 500; font-size: 13px; margin-bottom: 8px; }
 .dialog-content input, .settings-field input, .settings-field textarea, .settings-field select { width: 100%; padding: 10px 12px; border: 1px solid var(--chat-border); background: var(--chat-surface); border-radius: 8px; font-size: 13px; color: var(--text-primary); }
+.settings-dialog { width: min(960px, calc(100vw - 48px)); max-height: calc(100dvh - 40px); }
+.settings-dialog .settings-layout { display: flex; min-height: 480px; height: min(640px, calc(100dvh - 180px)); }
 .settings-layout { display: flex; min-height: 0; height: 440px; }
-.settings-nav { width: 190px; flex-shrink: 0; padding: 15px 12px; border-right: 1px solid var(--chat-border); }
+.settings-nav { width: 215px; flex-shrink: 0; padding: 15px 12px; border-right: 1px solid var(--chat-border); }
 .settings-nav button { display: flex; align-items: center; gap: 10px; padding: 10px 11px; width: 100%; text-align: left; border-radius: 7px; font-size: 12px; color: var(--text-secondary); margin-bottom: 3px; }
 .settings-nav button:hover, .settings-nav button.is-active { background: var(--bg-tertiary); color: var(--text-primary); }
 .settings-content { flex: 1; min-width: 0; padding: 22px 26px; overflow-y: auto; overscroll-behavior: contain; }
@@ -670,8 +673,8 @@
   font-size: 11px; font-weight: 600; flex-shrink: 0;
 }
 .connector-switch {
-  margin-left: auto; width: 32px; height: 18px; border-radius: 999px;
-  background: #d1d5db; position: relative; transition: background-color .15s; flex-shrink: 0;
+  margin-left: auto; width: 32px; min-width: 32px; max-width: 32px; height: 18px; border-radius: 999px;
+  background: #d1d5db; position: relative; transition: background-color .15s; flex: 0 0 32px;
 }
 .connector-switch::after {
   content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;

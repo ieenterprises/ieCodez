@@ -22,7 +22,7 @@ const tabs = [
 const ENGINE_CATEGORIES = ['All', 'Video & Audio', '3D & Games', 'Reverse Engineering', 'Runtime & Web'];
 const keyUrl = provider => provider === 'tavily' ? 'https://app.tavily.com' : providerInfo(provider)?.keyUrl;
 
-export function SettingsModal({ isOpen, onClose, onExample, onDataChange }) {
+export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavigate }) {
     const { apiKeys, updateApiKey, customBaseUrl, setCustomBaseUrl, selectedProvider, selectedModel, updateProvider, updateModel, availableModels, isLoadingModels, refreshModels, userName, setUserName, customSystemPrompt, setCustomSystemPrompt, chats, importChats, deleteAllChats } = useChat();
     const { theme, setTheme } = useTheme();
     const [tab, setTab] = useState('general');
@@ -159,7 +159,7 @@ export function SettingsModal({ isOpen, onClose, onExample, onDataChange }) {
     };
     return <>
         <Dialog open={isOpen} onClose={onClose} title="Settings" className="settings-dialog">
-            <div className="settings-layout"><nav className="settings-nav" aria-label="Settings sections">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'is-active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => { setTab(item.id); setNotice(''); }}><item.icon size={17} />{item.label}</button>)}</nav>
+            <div className="settings-layout"><nav className="settings-nav" aria-label="Settings sections">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'is-active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => { if (item.id === 'mcp' && onNavigate) { onClose(); onNavigate('plugins'); return; } setTab(item.id); setNotice(''); }}><item.icon size={17} />{item.label}</button>)}</nav>
                 <div className="settings-content"><h3>{tabs.find(item => item.id === tab).label}</h3>
                     {tab === 'general' && <>
                         <div className="settings-field"><label htmlFor="profile-name">What should ieCodez call you?</label><input id="profile-name" value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="Your name" /><p>This name is used in your greeting and custom conversations.</p></div>

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, SlidersHorizontal, ChevronDown, ChevronRight, ArrowUp, ArrowRight, ArrowUpRight, Square, FileText, X, Globe, Shapes, Check, Upload, Settings, Loader2, Terminal, Folder, AtSign, Camera, FolderKanban, Palette, Plug } from 'lucide-react';
+import { Plus, SlidersHorizontal, ChevronDown, ChevronRight, ArrowUp, ArrowRight, ArrowUpRight, Square, FileText, X, Globe, Shapes, Check, Upload, Settings, Loader2, Terminal, Folder, AtSign, Camera, FolderKanban, Palette, Plug, Cpu } from 'lucide-react';
 import { useChat } from '../context/ChatContext';
 import { Menu } from './Menu';
 import { Dialog } from './Dialog';
 import { validateAttachment } from '../lib/chat-ui';
 import { providerName } from '../lib/llm/providers';
 import { CATALOG_PLUGINS, getAvailableSkillData, getAvailableConnectors, setConnectorEnabledInMcp, loadCustomPlugins, loadInstalledPluginIds, loadProjects } from '../lib/plugins';
+import { loadDisabledEngines, setEngineEnabled, fetchEnginesStatus } from '../lib/engines';
 
 const DESIGN_SYSTEMS = [
     { id: 'minimal-light', name: 'Minimal Light', spec: 'Design system: Minimal Light — #ffffff canvas, #fafafa surfaces, 1px rgba(0,0,0,0.1) hairlines, crisp sans-serif typography, generous whitespace.' },
@@ -26,6 +27,8 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
     const [activePluginGroup, setActivePluginGroup] = useState(null);
     const [pluginQuery, setPluginQuery] = useState('');
     const [connectorTick, setConnectorTick] = useState(0);
+    const [enginesList, setEnginesList] = useState([]);
+    const [disabledEngineIds, setDisabledEngineIds] = useState(() => loadDisabledEngines());
     const [toolAccessMode, setToolAccessMode] = useState(() => localStorage.getItem('openclaude_tool_access_v1') || 'on_demand');
     const [selectedDesignId, setSelectedDesignId] = useState('');
     const [selectedProjectId, setSelectedProjectId] = useState('');
@@ -59,6 +62,17 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
         : [];
     const showSlashMenu = slashQuery !== null && !slashDismissed && slashMatches.length > 0;
     const activeSlashSkill = showSlashMenu ? (slashMatches[Math.min(slashIndex, slashMatches.length - 1)] || slashMatches[0]) : null;
+
+    useEffect(() => {
+        let cancelled = false;
+        fetchEnginesStatus()
+            .then(res => { if (!cancelled && res.engines?.length) setEnginesList(res.engines); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
+
+    const readyEngines = enginesList.filter(e => e.status === 'ready');
+    const enabledReadyEngines = readyEngines.filter(e => !disabledEngineIds.includes(e.id));
 
     useEffect(() => {
         const onKey = e => {
@@ -101,6 +115,17 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
     const filteredPluginGroups = groupedPlugins.filter(g => `${g.plugin.name} ${g.slug} ${g.plugin.description || ''} ${g.skills.map(s => s.slug).join(' ')}`.toLowerCase().includes(pluginQuery.toLowerCase()));
     const current = availableModels[selectedProvider]?.find(model => model.id === selectedModel);
     const modelName = current?.name || selectedModel || 'Select model';
+    useEffect(() => {
+        let cancelled = false;
+        fetchEnginesStatus()
+            .then(res => { if (!cancelled && res.engines?.length) setEnginesList(res.engines); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
+
+    const readyEngines = enginesList.filter(e => e.status === 'ready');
+    const enabledReadyEngines = readyEngines.filter(e => !disabledEngineIds.includes(e.id));
+
     useEffect(() => {
         const field = inputRef.current;
         if (!field) return;
@@ -231,7 +256,7 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
                         <Folder size={14} /><span>{folderLabel}</span>
                     </button>
                 )}
-                <Menu label="Add" className="add-menu" placement="auto" disabled={busy} onOpenChange={isOpen => { if (!isOpen) { setAddSubmenu(null); setActivePluginGroup(null); } }} trigger={<Plus size={20} />}>
+                <Menu label="Add" className="add-menu" placement="auto" disabled={busy} onOpenChange={isOpen => { if (isOpen) { fetchEnginesStatus().then(res => { if (res.engines?.length) setEnginesList(res.engines); }).catch(() => {}); } else { setAddSubmenu(null); setActivePluginGroup(null); } }} trigger={<Plus size={20} />}>
                     <div className="add-menu-shell" onMouseLeave={() => setAddSubmenu(null)}>
                         <div className="add-menu-main">
                             <button role="menuitem" onClick={() => fileRef.current?.click()} onMouseEnter={() => setAddSubmenu(null)}>
@@ -335,6 +360,25 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
                                                 )}
                                                 <ChevronRight size={14} className="menu-arrow" />
                                             </button>
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                data-keep-open="true"
+                                                className={activePluginGroup === 'engines' ? 'is-sub-open' : ''}
+                                                onMouseEnter={() => setActivePluginGroup('engines')}
+                                                onClick={() => setActivePluginGroup(prev => prev === 'engines' ? null : 'engines')}
+                                            >
+                                                <Cpu size={15} />
+                                                <span>Engines</span>
+                                                {readyEngines.length > 0 && (
+                                                    <span className="connector-badges-row">
+                                                        <span className="connector-letter-badge" title={`${enabledReadyEngines.length}/${readyEngines.length} engines enabled`}>
+                                                            {enabledReadyEngines.length}
+                                                        </span>
+                                                    </span>
+                                                )}
+                                                <ChevronRight size={14} className="menu-arrow" />
+                                            </button>
                                             <div className="menu-separator" />
                                         </>
                                     )}
@@ -425,7 +469,44 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
                                 </button>
                             </div>
                         )}
-                        {addSubmenu === 'plugins' && activePluginGroup && activePluginGroup !== 'connectors' && (
+                        {addSubmenu === 'plugins' && activePluginGroup === 'engines' && (
+                            <div className="add-submenu add-sub-submenu" role="menu" aria-label="Engines">
+                                {readyEngines.length === 0 ? (
+                                    <p className="menu-note">No installed engines detected yet. Install engines in Settings → Engines.</p>
+                                ) : (
+                                    <div className="add-submenu-scroll">
+                                        {readyEngines.map(eng => {
+                                            const isOn = !disabledEngineIds.includes(eng.id);
+                                            return (
+                                                <button
+                                                    key={eng.id}
+                                                    type="button"
+                                                    role="menuitemcheckbox"
+                                                    aria-checked={isOn}
+                                                    data-keep-open="true"
+                                                    onClick={() => setDisabledEngineIds(setEngineEnabled(eng.id, !isOn))}
+                                                >
+                                                    <span className="connector-letter-badge">{(eng.name || eng.id).charAt(0).toUpperCase()}</span>
+                                                    <span>{eng.name}</span>
+                                                    <span className={`connector-switch ${isOn ? 'is-on' : ''}`} aria-hidden="true" />
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                                <div className="menu-separator" />
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => { setAddSubmenu(null); setActivePluginGroup(null); onSettings?.(); }}
+                                >
+                                    <Cpu size={14} />
+                                    <span>Manage engines</span>
+                                    <ArrowUpRight size={14} className="menu-arrow" />
+                                </button>
+                            </div>
+                        )}
+                        {addSubmenu === 'plugins' && activePluginGroup && activePluginGroup !== 'connectors' && activePluginGroup !== 'engines' && (
                             <div className="add-submenu add-sub-submenu" role="group" aria-label={`${activePluginGroup.plugin.name} skills`}>
                                 {activePluginGroup.skills.map(skill => (
                                     <button key={skill.id} role="menuitem" onClick={() => {
