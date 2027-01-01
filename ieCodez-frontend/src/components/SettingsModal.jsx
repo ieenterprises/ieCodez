@@ -179,7 +179,7 @@ export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavi
                             <p>Choose an available model, or enter an ID supported by your provider.</p></div>
                         <div className="settings-warning">API keys are stored in this browser. Requests go directly to your selected provider; use credentials appropriate for client-side access. Local providers need to be running with browser access enabled.</div>
                         {[...(keyProviders.includes(selectedProvider) ? [selectedProvider] : []), 'tavily'].map(provider => {
-                            if (provider === 'iecloudbase' && serverIecloudbaseConfigured && !apiKeys.iecloudbase) {
+                            if (provider === 'iecloudbase' && serverIecloudbaseConfigured) {
                                 return (
                                     <div className="settings-row" key={provider}>
                                         <div>
