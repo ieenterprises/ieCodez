@@ -1,0 +1,17 @@
+node_modules
+**/node_modules
+.git
+engines
+data
+*.log
+.DS_Store
+landing-page
+emblem.png
+bottle.glb
+render_emblem.py
+render_emblem.py`
+build_bottle.py
+snake.html
+company_organogram.html
+giving_story.html
+giving_video.html

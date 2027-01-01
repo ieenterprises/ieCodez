@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: iecodez
+    env: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    disk:
+      name: iecodez-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: PORT
+        value: 3001
+      - key: BRIDGE_HOST
+        value: 0.0.0.0
+      - key: ENGINES_DIR
+        value: /data/engines
+      - key: DB_PATH
+        value: /data/iecodez-db.json
+      - key: COMPOSIO_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
