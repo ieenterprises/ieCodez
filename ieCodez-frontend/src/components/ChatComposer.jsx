@@ -116,17 +116,6 @@ export function ChatComposer({ input, setInput, selectedSkills = [], setSelected
     const current = availableModels[selectedProvider]?.find(model => model.id === selectedModel);
     const modelName = current?.name || selectedModel || 'Select model';
     useEffect(() => {
-        let cancelled = false;
-        fetchEnginesStatus()
-            .then(res => { if (!cancelled && res.engines?.length) setEnginesList(res.engines); })
-            .catch(() => {});
-        return () => { cancelled = true; };
-    }, []);
-
-    const readyEngines = enginesList.filter(e => e.status === 'ready');
-    const enabledReadyEngines = readyEngines.filter(e => !disabledEngineIds.includes(e.id));
-
-    useEffect(() => {
         const field = inputRef.current;
         if (!field) return;
         field.style.height = 'auto';
