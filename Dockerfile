@@ -5,7 +5,7 @@ WORKDIR /app
 
 # System dependencies + Bun + default execution engines (Python, Git, FFmpeg, Blender, etc.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates unzip git python3 python3-pip python3-venv ffmpeg default-jdk-headless \
+    curl ca-certificates unzip git python3 python3-pip python3-venv ffmpeg default-jdk-headless blender \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL https://bun.sh/install | bash
 
@@ -23,7 +23,7 @@ RUN cd ieCodez-frontend && npm run build
 
 # Copy ieCodez CLI/gRPC runtime and install Bun deps
 COPY ieCodez ./ieCodez
-RUN cd ieCodez && bun install --production || bun install
+RUN cd ieCodez && bun install
 
 # Copy bridge server
 COPY bridge ./bridge
