@@ -1,7 +1,7 @@
 // LLM Client Factory with Universal Industry-Standard Reasoning Detection
 // Supports API-level reasoning_content/reasoning/thinking/thought AND live tag streaming (<think>, <thinking>)
 import { providerInfo } from './providers.js';
-import { getActivePluginInstructions } from '../plugins.js';
+import { getActivePluginInstructions, BRIDGE_HTTP } from '../plugins.js';
 import { loadDisabledEngines } from '../engines.js';
 
 export async function* readStreamLines(stream) {
@@ -1115,7 +1115,7 @@ export class OpenClaudeClient extends BaseClient {
         const artifactHint = options.artifactsEnabled
             ? '\n\n[Artifacts rule: For any visual diagram, organogram, chart, app, or UI, output ONE complete fenced ```html, ```svg, or ```mermaid code block so it renders live in the Artifact preview pane. Never tell the user to paste code into an external editor.]'
             : '';
-        const previewInstruction = '\n\n[Preview rule: Whenever you create or update a previewable website, game, or video in the workspace, always include a clickable markdown hyperlink using http://127.0.0.1:3001/preview/<relative-path> (or the running http://localhost:<port> URL), e.g. [Open Preview](http://127.0.0.1:3001/preview/index.html). Never tell the user to double-click a file.]';
+        const previewInstruction = `\n\n[Preview rule: Whenever you create or update a previewable website, game, or video in the workspace, always include a clickable markdown hyperlink using ${BRIDGE_HTTP}/preview/<relative-path> (or the running http://localhost:<port> URL), e.g. [Open Preview](${BRIDGE_HTTP}/preview/index.html). Never tell the user to double-click a file.]`;
         const messageWithPreviewHint = `${promptText}${invokedSection}${skillsSection}${mcpHint}${artifactHint}${previewInstruction}`;
 
         const sessionId = options.sessionId || 'openclaude-web-default';

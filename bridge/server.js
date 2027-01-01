@@ -1759,7 +1759,7 @@ function getReadyEnginesPromptHint(disabledEngines = []) {
     const parts = [];
     if (enabled.length) {
         const summary = enabled.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
-        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py to build 3D geometry, PBR shader materials, .glb exports, and .png renders, then provide a http://127.0.0.1:3001/preview/<file> link).`);
+        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py to build 3D geometry, PBR shader materials, .glb exports, and .png renders, then provide a ${PUBLIC_URL}/preview/<file> link).`);
     } else {
         parts.push('Available Execution Engines on Host: NONE (all installed engines are currently toggled OFF / suspended by the user). Do NOT invoke any execution engine CLIs.');
     }
