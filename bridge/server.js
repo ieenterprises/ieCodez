@@ -1551,12 +1551,12 @@ const CUSTOM_ENGINES_FILE = path.join(ENGINES_ROOT, 'custom-engines.json');
 const DEFAULT_ENGINES = [
     { id: 'ffmpeg', name: 'FFmpeg', category: 'Video & Audio', command: 'ffmpeg', versionArgs: ['-version'], description: 'Renders, encodes, and mixes 180s+ MP4 motion videos, audio, and captions on CPU.', installHint: 'Installs FFmpeg binary or via winget/apt', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'Gyan.FFmpeg' : 'ffmpeg' },
     { id: 'edge-tts', name: 'edge-tts', category: 'Video & Audio', command: 'edge-tts', versionArgs: ['--version'], description: 'Generates natural neural voiceovers for reels and explainer videos on CPU.', installHint: 'Installs edge-tts via pip', installMethod: 'pip', packageOrUrl: 'edge-tts' },
-    { id: 'whisper', name: 'Whisper', category: 'Video & Audio', command: 'whisper', versionArgs: ['--help'], description: 'Transcribes audio and generates word-level .srt/.vtt captions.', installHint: 'Installs openai-whisper via pip', installMethod: 'pip', packageOrUrl: 'openai-whisper' },
+    { id: 'whisper', name: 'Whisper', category: 'Video & Audio', command: 'whisper', versionArgs: ['--help'], probeTimeout: 10000, description: 'Transcribes audio and generates word-level .srt/.vtt captions.', installHint: 'Installs openai-whisper via pip', installMethod: 'pip', packageOrUrl: 'openai-whisper' },
     { id: 'blender', name: 'Blender', category: '3D & Games', command: 'blender', versionArgs: ['--version'], description: 'Headless 3D modeling, geometry nodes, PBR materials, and GLB/MP4 rendering.', installHint: 'Installs Blender into /data/engines/blender', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'BlenderFoundation.Blender' : 'blender' },
-    { id: 'godot', name: 'Godot Engine', category: '3D & Games', command: 'godot', versionArgs: ['--version'], description: '2D and 3D game engine CLI for exporting and testing Godot projects.', installHint: 'Installs Godot headless/CLI', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'GodotEngine.GodotEngine' : 'godot3' },
-    { id: 'ghidra', name: 'Ghidra (Headless)', category: 'Reverse Engineering', command: 'analyzeHeadless', altCommands: ['ghidra'], versionArgs: ['--help'], description: 'NSA software reverse-engineering engine for binary decompilation and analysis.', installHint: 'Installs Ghidra 11.3.1 into /data/engines/ghidra (requires Java)', installMethod: 'apt', packageOrUrl: 'ghidra' },
-    { id: 'jadx', name: 'jadx', category: 'Reverse Engineering', command: 'jadx', versionArgs: ['--version'], description: 'Decompiles Android APK / DEX files into readable Java/Kotlin source.', installHint: 'Installs jadx', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'Skylot.jadx' : 'jadx' },
-    { id: 'radare2', name: 'radare2', category: 'Reverse Engineering', command: 'r2', altCommands: ['radare2'], versionArgs: ['-v'], description: 'Fast CLI disassembler, hex inspector, and binary analysis framework.', installHint: 'Installs radare2 via apt/winget', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'radare.radare2' : 'radare2' },
+    { id: 'godot', name: 'Godot Engine', category: '3D & Games', command: 'godot', altCommands: ['godot3', 'godot4', 'godot-headless'], versionArgs: ['--version'], description: '2D and 3D game engine CLI for exporting and testing Godot projects.', installHint: 'Installs Godot headless/CLI', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'GodotEngine.GodotEngine' : 'godot3' },
+    { id: 'ghidra', name: 'Ghidra (Headless)', category: 'Reverse Engineering', command: 'analyzeHeadless', altCommands: ['ghidra'], versionArgs: ['--help'], probeTimeout: 6000, description: 'NSA software reverse-engineering engine for binary decompilation and analysis.', installHint: 'Installs Ghidra from GitHub releases into /data/engines/ghidra (requires Java)', installMethod: process.platform === 'win32' ? 'winget' : 'github-release', packageOrUrl: process.platform === 'win32' ? 'NationalSecurityAgency.Ghidra' : 'NationalSecurityAgency/ghidra' },
+    { id: 'jadx', name: 'jadx', category: 'Reverse Engineering', command: 'jadx', versionArgs: ['--version'], probeTimeout: 6000, description: 'Decompiles Android APK / DEX files into readable Java/Kotlin source.', installHint: 'Installs jadx from GitHub releases into /data/engines/jadx (requires Java)', installMethod: process.platform === 'win32' ? 'winget' : 'github-release', packageOrUrl: process.platform === 'win32' ? 'Skylot.jadx' : 'skylot/jadx' },
+    { id: 'radare2', name: 'radare2', category: 'Reverse Engineering', command: 'r2', altCommands: ['radare2'], versionArgs: ['-v'], description: 'Fast CLI disassembler, hex inspector, and binary analysis framework.', installHint: 'Installs radare2 from GitHub releases / winget', installMethod: process.platform === 'win32' ? 'winget' : 'github-release', packageOrUrl: process.platform === 'win32' ? 'radare.radare2' : 'radareorg/radare2' },
     { id: 'node', name: 'Node.js', category: 'Runtime & Web', command: 'node', versionArgs: ['-v'], description: 'Runs Remotion/HyperFrames, Three.js/Phaser web games, and JS/TS tooling.', installHint: 'Installs Node.js', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'OpenJS.NodeJS.LTS' : 'nodejs' },
     { id: 'python3', name: 'Python 3', category: 'Runtime & Web', command: 'python3', altCommands: ['python'], versionArgs: ['--version'], description: 'Runs automation, reverse-engineering scripts, and audio/video pipelines.', installHint: 'Installs Python 3', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'Python.Python.3.11' : 'python3' },
     { id: 'uv', name: 'uv / uvx', category: 'Runtime & Web', command: 'uv', versionArgs: ['--version'], description: 'Fast Python package and tool runner.', installHint: 'Installs uv via pip', installMethod: 'pip', packageOrUrl: 'uv' },
@@ -1610,6 +1610,17 @@ function saveCustomEngines(list) {
     fs.writeFileSync(CUSTOM_ENGINES_FILE, JSON.stringify(list, null, 2), 'utf8');
 }
 
+function commandExistsInDirs(cmd, pathDirs) {
+    for (const dir of pathDirs) {
+        if (!dir) continue;
+        const candidate = path.join(dir, cmd);
+        try {
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return true;
+        } catch { /* ignore */ }
+    }
+    return false;
+}
+
 function probeEngine(engine) {
     const candidates = [engine.command, ...(Array.isArray(engine.altCommands) ? engine.altCommands : [])].filter(Boolean);
     const args = Array.isArray(engine.versionArgs) && engine.versionArgs.length ? engine.versionArgs : ['--version'];
@@ -1617,16 +1628,17 @@ function probeEngine(engine) {
         ...getExtraEnginePathDirs(),
         path.join(ENGINES_ROOT, engine.id, 'support'),
     ];
+    const allPathDirs = [...customDirs, ...(process.env.PATH || '').split(path.delimiter).filter(Boolean)];
     const probeEnv = {
         ...process.env,
-        PATH: `${customDirs.join(path.delimiter)}${path.delimiter}${process.env.PATH || ''}`,
+        PATH: allPathDirs.join(path.delimiter),
     };
 
     for (const cmd of candidates) {
         try {
             const out = execFileSync(cmd, args, {
                 env: probeEnv,
-                timeout: 2500,
+                timeout: Number(engine.probeTimeout) || 3500,
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'pipe'],
                 shell: process.platform === 'win32',
@@ -1634,6 +1646,7 @@ function probeEngine(engine) {
             const firstLine = String(out || '').split(/\r?\n/).find(l => l.trim()) || 'Ready';
             return {
                 ...engine,
+                resolvedCommand: cmd,
                 status: 'ready',
                 versionText: firstLine.trim().slice(0, 140),
             };
@@ -1643,8 +1656,17 @@ function probeEngine(engine) {
                 const firstLine = combined.split(/\r?\n/).find(l => l.trim()) || 'Ready';
                 return {
                     ...engine,
+                    resolvedCommand: cmd,
                     status: 'ready',
                     versionText: firstLine.trim().slice(0, 140),
+                };
+            }
+            if ((err?.code === 'ETIMEDOUT' || err?.killed) && commandExistsInDirs(cmd, allPathDirs)) {
+                return {
+                    ...engine,
+                    resolvedCommand: cmd,
+                    status: 'ready',
+                    versionText: `${cmd} (installed in ${ENGINES_ROOT})`,
                 };
             }
         }
@@ -1672,7 +1694,7 @@ function getCachedEnginesList(force = false) {
 function getReadyEnginesPromptHint() {
     const ready = getCachedEnginesList(false).filter(e => e.status === 'ready');
     if (!ready.length) return '';
-    const summary = ready.map(e => `${e.name} (${e.versionText}; cmd: ${e.command})`).join(', ');
+    const summary = ready.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
     return `\n\n[Available Execution Engines on Host: ${summary}. You CAN execute these engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py to build 3D geometry, PBR shader materials, .glb exports, and .png renders, then provide a http://127.0.0.1:3001/preview/<file> link).]`;
 }
 
@@ -1743,6 +1765,62 @@ async function handleInstallEngine(req, res) {
     } else if (method === 'apt') {
         cmd = 'sh';
         args = ['-c', `apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkg.replace(/[^a-zA-Z0-9.+_-]/g, '')}`];
+    } else if (method === 'github-release') {
+        const binDir = path.join(ENGINES_ROOT, 'bin');
+        fs.mkdirSync(binDir, { recursive: true });
+        if (id === 'ghidra' || pkg.toLowerCase().includes('ghidra')) {
+            const ghidraDir = path.join(ENGINES_ROOT, 'ghidra');
+            const script = [
+                'set -e',
+                'command -v java >/dev/null 2>&1 || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends default-jdk-headless)',
+                `URL=$(curl -fsSL https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest | grep -o '"browser_download_url": *"[^"]*\\.zip"' | head -n1 | cut -d'"' -f4 || true)`,
+                'if [ -z "$URL" ]; then URL="https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.3.1_build/ghidra_11.3.1_PUBLIC_20250219.zip"; fi',
+                'echo "Downloading $URL"',
+                `rm -rf "${ghidraDir}" && mkdir -p "${ghidraDir}"`,
+                `curl -fsSL -L "$URL" -o "${ENGINES_ROOT}/ghidra.zip"`,
+                `unzip -q "${ENGINES_ROOT}/ghidra.zip" -d "${ghidraDir}"`,
+                `rm -f "${ENGINES_ROOT}/ghidra.zip"`,
+                `HEADLESS=$(find "${ghidraDir}" -maxdepth 3 -name analyzeHeadless -type f | head -n1)`,
+                'if [ -z "$HEADLESS" ]; then echo "analyzeHeadless not found after unzip" >&2; exit 1; fi',
+                `chmod +x "$HEADLESS" && ln -sf "$HEADLESS" "${binDir}/analyzeHeadless"`,
+                'echo "Installed Ghidra to $HEADLESS"',
+            ].join('\n');
+            cmd = 'sh';
+            args = ['-c', script];
+        } else if (id === 'jadx' || pkg.toLowerCase().includes('jadx')) {
+            const jadxDir = path.join(ENGINES_ROOT, 'jadx');
+            const script = [
+                'set -e',
+                'command -v java >/dev/null 2>&1 || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends default-jdk-headless)',
+                `URL=$(curl -fsSL https://api.github.com/repos/skylot/jadx/releases/latest | grep -o '"browser_download_url": *"[^"]*jadx-[0-9][^"]*\\.zip"' | grep -v '\\-gui\\|\\-all' | head -n1 | cut -d'"' -f4 || true)`,
+                'if [ -z "$URL" ]; then URL="https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip"; fi',
+                'echo "Downloading $URL"',
+                `rm -rf "${jadxDir}" && mkdir -p "${jadxDir}"`,
+                `curl -fsSL -L "$URL" -o "${ENGINES_ROOT}/jadx.zip"`,
+                `unzip -q "${ENGINES_ROOT}/jadx.zip" -d "${jadxDir}"`,
+                `rm -f "${ENGINES_ROOT}/jadx.zip"`,
+                `chmod +x "${jadxDir}/bin/jadx" && ln -sf "${jadxDir}/bin/jadx" "${binDir}/jadx"`,
+                `echo "Installed jadx to ${jadxDir}/bin/jadx"`,
+            ].join('\n');
+            cmd = 'sh';
+            args = ['-c', script];
+        } else if (id === 'radare2' || pkg.toLowerCase().includes('radare2')) {
+            const script = [
+                'set -e',
+                'ARCH=$(uname -m); if [ "$ARCH" = "x86_64" ]; then DEB_ARCH="amd64"; elif [ "$ARCH" = "aarch64" ]; then DEB_ARCH="arm64"; else DEB_ARCH="$ARCH"; fi',
+                `URL=$(curl -fsSL https://api.github.com/repos/radareorg/radare2/releases/latest | grep -o "\\"browser_download_url\\": *\\"[^\\"]*_\${DEB_ARCH}\\.deb\\"" | grep -v '\\-dev_' | head -n1 | cut -d'"' -f4 || true)`,
+                'if [ -z "$URL" ]; then URL="https://github.com/radareorg/radare2/releases/download/5.9.8/radare2_5.9.8_${DEB_ARCH}.deb"; fi',
+                'echo "Downloading $URL"',
+                `curl -fsSL -L "$URL" -o "${ENGINES_ROOT}/radare2.deb"`,
+                `dpkg -i "${ENGINES_ROOT}/radare2.deb" || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -f -y --no-install-recommends)`,
+                `rm -f "${ENGINES_ROOT}/radare2.deb"`,
+                'r2 -v',
+            ].join('\n');
+            cmd = 'sh';
+            args = ['-c', script];
+        } else {
+            throw new Error(`Unsupported GitHub release engine: ${pkg}`);
+        }
     } else if (method === 'winget') {
         cmd = 'winget';
         args = ['install', '--id', pkg, '-e', '--accept-source-agreements', '--accept-package-agreements'];
