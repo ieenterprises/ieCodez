@@ -1,6 +1,5 @@
 // Every provider here was checked for browser CORS support; local runners need their own CORS setting enabled.
 export const PROVIDERS = [
-    { id: 'openclaude', name: 'OpenClaude Agent (Local CLI)', key: false, defaultModel: 'openclaude-default' },
     { id: 'anthropic', name: 'Anthropic (Claude)', key: true, defaultModel: 'claude-sonnet-5-5', keyUrl: 'https://console.anthropic.com/settings/keys' },
     { id: 'openai', name: 'OpenAI', key: true, defaultModel: 'gpt-6-astra', keyUrl: 'https://platform.openai.com/api-keys' },
     { id: 'gemini', name: 'Google Gemini', key: true, defaultModel: 'gemini-4-hydrogen', keyUrl: 'https://aistudio.google.com/app/apikey' },

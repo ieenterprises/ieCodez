@@ -129,12 +129,14 @@ export function ChatProvider({ children }) {
     }, []);
 
     // Provider and Model Selection
-    const [selectedProvider, setSelectedProvider] = useState(
-        localStorage.getItem('selected_provider') || 'groq'
-    );
-    const [selectedModel, setSelectedModel] = useState(
-        localStorage.getItem('selected_model') || ''
-    );
+    const [selectedProvider, setSelectedProvider] = useState(() => {
+        const saved = localStorage.getItem('selected_provider');
+        return saved && saved !== 'openclaude' ? saved : 'iecloudbase';
+    });
+    const [selectedModel, setSelectedModel] = useState(() => {
+        const saved = localStorage.getItem('selected_model');
+        return saved && saved !== 'openclaude-default' ? saved : '';
+    });
     const [agentMode, setAgentModeState] = useState(
         () => localStorage.getItem('openclaude_agent_mode') === 'true'
     );
@@ -268,13 +270,15 @@ export function ChatProvider({ children }) {
             const models = await modelService.getAllModels(apiKeys, { customBaseUrl, serverIecloudbaseConfigured });
             setAvailableModels(models);
 
-            // Auto-select first available model if none selected
-            if (!selectedModel) {
+            // Auto-select first available model if none selected (or if migrated from removed openclaude provider)
+            if (!selectedModel || selectedModel === 'openclaude-default' || selectedProvider === 'openclaude') {
                 for (const { id: provider } of PROVIDERS) {
                     if (models[provider] && models[provider].length > 0) {
                         const preferred = models[provider].find(model => model.id === providerInfo(provider)?.defaultModel) || models[provider][0];
                         setSelectedProvider(provider);
                         setSelectedModel(preferred.id);
+                        localStorage.setItem('selected_provider', provider);
+                        localStorage.setItem('selected_model', preferred.id);
                         break;
                     }
                 }

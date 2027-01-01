@@ -636,22 +636,10 @@ export class ModelService {
         }
     }
 
-    async fetchOpenClaudeModels() {
-        return [
-            {
-                id: 'openclaude-default',
-                name: 'OpenClaude Agent (Default)',
-                provider: 'openclaude',
-                capabilities: { text: true, image: false, audio: false, video: false }
-            }
-        ];
-    }
-
     // Get all available models from all providers
     async getAllModels(apiKeys, { customBaseUrl = '', serverIecloudbaseConfigured = false } = {}) {
         const allModels = Object.fromEntries(PROVIDERS.map(provider => [provider.id, []]));
         const jobs = {
-            openclaude: this.fetchOpenClaudeModels(),
             openai: apiKeys.openai && this.fetchOpenAIModels(apiKeys.openai),
             anthropic: apiKeys.anthropic && this.fetchAnthropicModels(apiKeys.anthropic),
             groq: apiKeys.groq && this.fetchGroqModels(apiKeys.groq),

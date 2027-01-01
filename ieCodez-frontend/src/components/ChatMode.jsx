@@ -267,7 +267,7 @@ function ChatMode() {
 
             controller.signal.throwIfAborted();
 
-            const useOpenClaudeAgent = agentMode || selectedProvider === 'openclaude';
+            const useOpenClaudeAgent = agentMode;
             const resolvedBaseUrl = selectedProvider === 'custom'
                 ? customBaseUrl
                 : (selectedProvider === 'iecloudbase' && !apiKeys.iecloudbase && serverIecloudbaseConfigured && !useOpenClaudeAgent)
