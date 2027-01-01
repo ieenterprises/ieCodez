@@ -270,7 +270,14 @@ export class LLMFactory {
             default: {
                 const info = providerInfo(provider);
                 if (!info?.baseUrl) throw new Error(`Unknown provider: ${provider}`);
-                return new OpenAICompatibleClient(apiKey, { baseUrl: info.baseUrl, label: info.name, defaultModel: info.defaultModel, headers: provider === 'openrouter' ? { 'X-Title': 'Open Claude' } : {} });
+                const useServerProxy = provider === 'iecloudbase' && !apiKey && options.serverIecloudbaseConfigured;
+                return new OpenAICompatibleClient(apiKey, {
+                    baseUrl: useServerProxy ? options.baseUrl : info.baseUrl,
+                    label: info.name,
+                    defaultModel: info.defaultModel,
+                    requireKey: !useServerProxy,
+                    headers: provider === 'openrouter' ? { 'X-Title': 'Open Claude' } : {},
+                });
             }
         }
     }

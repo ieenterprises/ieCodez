@@ -1,6 +1,7 @@
 // Model Discovery Service - Dynamic capability detection
 // Dynamically extracts modalities and capabilities directly from provider API metadata
 import { PROVIDERS, providerInfo, compatibleProviders } from './providers.js';
+import { BRIDGE_HTTP } from '../plugins.js';
 
 // Dynamic semantic pattern matching for models when API metadata needs augmentation
 const VISION_PATTERNS = {
@@ -647,7 +648,7 @@ export class ModelService {
     }
 
     // Get all available models from all providers
-    async getAllModels(apiKeys, { customBaseUrl = '' } = {}) {
+    async getAllModels(apiKeys, { customBaseUrl = '', serverIecloudbaseConfigured = false } = {}) {
         const allModels = Object.fromEntries(PROVIDERS.map(provider => [provider.id, []]));
         const jobs = {
             openclaude: this.fetchOpenClaudeModels(),
@@ -659,7 +660,13 @@ export class ModelService {
             lmstudio: this.fetchLMStudioModels(),
             custom: customBaseUrl && this.fetchCompatibleModels('custom', customBaseUrl, apiKeys.custom)
         };
-        for (const id of compatibleProviders) if (apiKeys[id]) jobs[id] = this.fetchCompatibleModels(id, providerInfo(id).baseUrl, apiKeys[id]);
+        for (const id of compatibleProviders) {
+            if (apiKeys[id]) {
+                jobs[id] = this.fetchCompatibleModels(id, providerInfo(id).baseUrl, apiKeys[id]);
+            } else if (id === 'iecloudbase' && serverIecloudbaseConfigured) {
+                jobs[id] = this.fetchCompatibleModels(id, `${BRIDGE_HTTP}/api/iecloudbase/v1`, '');
+            }
+        }
         await Promise.all(Object.entries(jobs).filter(([, job]) => job).map(async ([id, job]) => { allModels[id] = await job; }));
         return allModels;
     }

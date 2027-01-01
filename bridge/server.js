@@ -72,6 +72,12 @@ function buildProviderEnv({ provider, apiKey, baseUrl, model }) {
     }
 
     if (!provider || provider === 'openclaude') {
+        if (process.env.IECLOUDBASE_API_KEY) {
+            env.OPENCLAUDE_USE_OPENAI = '1';
+            env.OPENAI_BASE_URL = process.env.IECLOUDBASE_BASE_URL || PROVIDER_BASE_URLS.iecloudbase;
+            env.OPENAI_API_KEY = process.env.IECLOUDBASE_API_KEY;
+            env.OPENAI_MODEL = process.env.IECLOUDBASE_MODEL || 'google/gemma-4-31B-it';
+        }
         return env;
     }
 
@@ -528,6 +534,59 @@ const server = http.createServer((req, res) => {
     if (reqUrl.pathname === '/api/health' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, service: 'ieCodez', dbPath: DB_PATH, enginesDir: ENGINES_ROOT }));
+        return;
+    }
+
+    if (reqUrl.pathname === '/api/config' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+            ok: true,
+            iecloudbaseConfigured: Boolean(process.env.IECLOUDBASE_API_KEY),
+        }));
+        return;
+    }
+
+    if (reqUrl.pathname.startsWith('/api/iecloudbase/v1/')) {
+        const key = process.env.IECLOUDBASE_API_KEY || '';
+        if (!key) {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: 'IECLOUDBASE_API_KEY is not configured on the server.' } }));
+            return;
+        }
+        const suffix = reqUrl.pathname.slice('/api/iecloudbase/v1'.length);
+        const upstreamBase = (process.env.IECLOUDBASE_BASE_URL || PROVIDER_BASE_URLS.iecloudbase).replace(/\/+$/, '');
+        const upstreamUrl = `${upstreamBase}${suffix}${reqUrl.search || ''}`;
+        (async () => {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const rawBody = Buffer.concat(chunks);
+            const upstreamRes = await fetch(upstreamUrl, {
+                method: req.method,
+                headers: {
+                    'Authorization': `Bearer ${key}`,
+                    ...(req.headers['content-type'] ? { 'Content-Type': req.headers['content-type'] } : {}),
+                },
+                ...(req.method !== 'GET' && req.method !== 'HEAD' ? { body: rawBody } : {}),
+            });
+            const respHeaders = {
+                'Content-Type': upstreamRes.headers.get('content-type') || 'application/json',
+            };
+            res.writeHead(upstreamRes.status, respHeaders);
+            if (!upstreamRes.body) {
+                res.end();
+                return;
+            }
+            const reader = upstreamRes.body.getReader();
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                res.write(Buffer.from(value));
+            }
+            res.end();
+        })().catch(err => {
+            if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: err?.message || 'ieCloudbase upstream proxy error' } }));
+        });
         return;
     }
 

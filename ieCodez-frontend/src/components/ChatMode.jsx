@@ -6,9 +6,9 @@ import { IntelligentSearchTool } from "../lib/IntelligentSearchTool";
 import { providerMessage, validateAttachment, extractArtifact, normalizeArtifactFences } from "../lib/chat-ui";
 import { providerInfo, providerName } from "../lib/llm/providers";
 import { loadMcpServers, collectMcpTools } from "../lib/mcp";
-import { getActivePluginInstructions, loadConnectorPermissions, classifyConnectorTool } from "../lib/plugins";
+import { getActivePluginInstructions, loadConnectorPermissions, classifyConnectorTool, BRIDGE_HTTP } from "../lib/plugins";
 function ChatMode() {
-    const { messages, addMessage, updateCurrentChat, currentChatId, isLoading, setIsLoading, apiKeys, customBaseUrl, selectedProvider, selectedModel, agentMode, coworkMode, coworkFolder, availableModels, addArtifact, setCurrentArtifactId, createNewChat, setIsArtifactOpen, supportsImages, userName, customSystemPrompt } = useChat();
+    const { messages, addMessage, updateCurrentChat, currentChatId, isLoading, setIsLoading, apiKeys, serverIecloudbaseConfigured, customBaseUrl, selectedProvider, selectedModel, agentMode, coworkMode, coworkFolder, availableModels, addArtifact, setCurrentArtifactId, createNewChat, setIsArtifactOpen, supportsImages, userName, customSystemPrompt } = useChat();
     const [input, setInput] = useState('');
 
     const [isSearchEnabled, setIsSearchEnabled] = useState(false);
@@ -117,7 +117,8 @@ function ChatMode() {
         const draft = typeof textOverride === 'string' ? textOverride : input;
         if ((!draft.trim() && !selectedImage && !selectedFiles.length && !selectedSkills.length) || isLoading || abortControllerRef.current) return;
         if (!selectedProvider || !selectedModel) { setComposerError('Choose a model in Settings before sending. Your draft has been kept.'); return; }
-        if (providerInfo(selectedProvider)?.key && !apiKeys[selectedProvider]) { setComposerError(`Add your ${providerName(selectedProvider)} API key in Settings. Your draft has been kept.`); return; }
+        const hasEffectiveKey = Boolean(apiKeys[selectedProvider]) || (selectedProvider === 'iecloudbase' && serverIecloudbaseConfigured);
+        if (providerInfo(selectedProvider)?.key && !hasEffectiveKey) { setComposerError(`Add your ${providerName(selectedProvider)} API key in Settings. Your draft has been kept.`); return; }
         if (selectedProvider === 'custom' && !customBaseUrl) { setComposerError('Add your custom endpoint base URL in Settings › Connections. Your draft has been kept.'); return; }
         if ((selectedImage || messages.some(message => message.images?.length)) && !supportsImages) { setComposerError('Choose an image-capable model for this conversation, or remove the image and start a new chat.'); return; }
         if (isSearchEnabled && !apiKeys.tavily) { setComposerError('Web search needs a Tavily API key. Configure it or turn off web search.'); return; }
@@ -267,7 +268,11 @@ function ChatMode() {
             controller.signal.throwIfAborted();
 
             const useOpenClaudeAgent = agentMode || selectedProvider === 'openclaude';
-            const resolvedBaseUrl = selectedProvider === 'custom' ? customBaseUrl : (providerInfo(selectedProvider)?.baseUrl || '');
+            const resolvedBaseUrl = selectedProvider === 'custom'
+                ? customBaseUrl
+                : (selectedProvider === 'iecloudbase' && !apiKeys.iecloudbase && serverIecloudbaseConfigured && !useOpenClaudeAgent)
+                    ? `${BRIDGE_HTTP}/api/iecloudbase/v1`
+                    : (providerInfo(selectedProvider)?.baseUrl || '');
             const client = useOpenClaudeAgent
                 ? LLMFactory.getClient('openclaude', apiKeys[selectedProvider], {
                     provider: selectedProvider,
@@ -275,7 +280,7 @@ function ChatMode() {
                     baseUrl: resolvedBaseUrl,
                     workingDirectory: coworkMode ? coworkFolder : '',
                 })
-                : LLMFactory.getClient(selectedProvider, apiKeys[selectedProvider], { baseUrl: customBaseUrl });
+                : LLMFactory.getClient(selectedProvider, apiKeys[selectedProvider], { baseUrl: resolvedBaseUrl, serverIecloudbaseConfigured });
 
             const mcpServers = loadMcpServers();
             let mcp = { tools: [], errors: [], clients: new Map() };

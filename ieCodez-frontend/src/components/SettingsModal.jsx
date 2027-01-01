@@ -23,7 +23,7 @@ const ENGINE_CATEGORIES = ['All', 'Video & Audio', '3D & Games', 'Reverse Engine
 const keyUrl = provider => provider === 'tavily' ? 'https://app.tavily.com' : providerInfo(provider)?.keyUrl;
 
 export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavigate }) {
-    const { apiKeys, updateApiKey, customBaseUrl, setCustomBaseUrl, selectedProvider, selectedModel, updateProvider, updateModel, availableModels, isLoadingModels, refreshModels, userName, setUserName, customSystemPrompt, setCustomSystemPrompt, chats, importChats, deleteAllChats } = useChat();
+    const { apiKeys, updateApiKey, serverIecloudbaseConfigured, customBaseUrl, setCustomBaseUrl, selectedProvider, selectedModel, updateProvider, updateModel, availableModels, isLoadingModels, refreshModels, userName, setUserName, customSystemPrompt, setCustomSystemPrompt, chats, importChats, deleteAllChats } = useChat();
     const { theme, setTheme } = useTheme();
     const [tab, setTab] = useState('general');
     const [name, setName] = useState('');
@@ -178,8 +178,23 @@ export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavi
                             {availableModels[selectedProvider]?.length ? <select id="settings-model" value={selectedModel} onChange={event => updateModel(event.target.value)}><option value="" disabled>Select a model</option>{availableModels[selectedProvider].map(model => <option value={model.id} key={model.id}>{model.name}</option>)}</select> : <input id="settings-model" value={selectedModel} onChange={event => updateModel(event.target.value)} placeholder="Enter a model ID" />}
                             <p>Choose an available model, or enter an ID supported by your provider.</p></div>
                         <div className="settings-warning">API keys are stored in this browser. Requests go directly to your selected provider; use credentials appropriate for client-side access. Local providers need to be running with browser access enabled.</div>
-                        {[...(keyProviders.includes(selectedProvider) ? [selectedProvider] : []), 'tavily'].map(provider => <div className="settings-field" key={provider}><div className="field-heading"><label htmlFor={`key-${provider}`}>{provider === 'tavily' ? 'Tavily (web search)' : providerName(provider)} API key{provider === 'custom' && ' (optional)'}</label>{keyUrl(provider) && <a className="text-button" href={keyUrl(provider)} target="_blank" rel="noopener noreferrer">Get a key</a>}</div><div className="key-field"><input id={`key-${provider}`} type={visibleKey === provider ? 'text' : 'password'} value={keys[provider] || ''} onChange={event => setKeys(previous => ({ ...previous, [provider]: event.target.value }))} autoComplete="off" spellCheck="false" placeholder="Not configured" /><button className="icon-button" aria-label={`${visibleKey === provider ? 'Hide' : 'Show'} ${provider} key`} onClick={() => setVisibleKey(visibleKey === provider ? null : provider)}>{visibleKey === provider ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></div>)}
-                        <p className="settings-hint">Configured: {keyProviders.filter(provider => apiKeys[provider]).map(providerName).join(', ') || 'none yet'}. Switch providers above to add more keys; each key is saved separately.</p>
+                        {[...(keyProviders.includes(selectedProvider) ? [selectedProvider] : []), 'tavily'].map(provider => {
+                            if (provider === 'iecloudbase' && serverIecloudbaseConfigured && !apiKeys.iecloudbase) {
+                                return (
+                                    <div className="settings-row" key={provider}>
+                                        <div>
+                                            <strong>ieCloudbase API key</strong>
+                                            <p>Adopted from server deployment environment (.env).</p>
+                                        </div>
+                                        <span className="connector-status-pill is-connected">Configured on server</span>
+                                    </div>
+                                );
+                            }
+                            return (
+                                <div className="settings-field" key={provider}><div className="field-heading"><label htmlFor={`key-${provider}`}>{provider === 'tavily' ? 'Tavily (web search)' : providerName(provider)} API key{provider === 'custom' && ' (optional)'}</label>{keyUrl(provider) && <a className="text-button" href={keyUrl(provider)} target="_blank" rel="noopener noreferrer">Get a key</a>}</div><div className="key-field"><input id={`key-${provider}`} type={visibleKey === provider ? 'text' : 'password'} value={keys[provider] || ''} onChange={event => setKeys(previous => ({ ...previous, [provider]: event.target.value }))} autoComplete="off" spellCheck="false" placeholder="Not configured" /><button className="icon-button" aria-label={`${visibleKey === provider ? 'Hide' : 'Show'} ${provider} key`} onClick={() => setVisibleKey(visibleKey === provider ? null : provider)}>{visibleKey === provider ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></div>
+                            );
+                        })}
+                        <p className="settings-hint">Configured: {keyProviders.filter(provider => apiKeys[provider] || (provider === 'iecloudbase' && serverIecloudbaseConfigured)).map(providerName).join(', ') || 'none yet'}. Switch providers above to add more keys; each key is saved separately.</p>
                     </>}
                     {tab === 'mcp' && <>
                         <div className="settings-field"><label>Connected plugins</label><p>Tools from these plugins are offered to your model during chat and Cowork. A browser can only reach plugin endpoints that speak Streamable HTTP (or SSE) and allow cross-origin requests; local stdio plugins need an HTTP bridge or a hosted endpoint.</p>

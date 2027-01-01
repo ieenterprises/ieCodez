@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef } f
 import { ModelService, getModelCapabilities } from '../lib/llm/ModelService';
 import { PROVIDERS, providerInfo, keyProviders } from '../lib/llm/providers';
 import { validChatImport } from '../lib/chat-ui';
+import { BRIDGE_HTTP } from '../lib/plugins';
 
 const makeChat = (initial = {}) => ({
     id: crypto.randomUUID(), title: 'New chat', artifacts: [], createdAt: Date.now(),
@@ -219,7 +220,21 @@ export function ChatProvider({ children }) {
 
     // API Keys
     const [apiKeys, setApiKeys] = useState(() => Object.fromEntries([...keyProviders, 'tavily'].map(provider => [provider, localStorage.getItem(`${provider}_key`) || ''])));
+    const [serverIecloudbaseConfigured, setServerIecloudbaseConfigured] = useState(false);
     const [customBaseUrl, setCustomBaseUrlState] = useState(() => localStorage.getItem('custom_base_url') || '');
+
+    useEffect(() => {
+        let cancelled = false;
+        fetch(`${BRIDGE_HTTP}/api/config`)
+            .then(r => r.json())
+            .then(cfg => {
+                if (!cancelled && cfg?.iecloudbaseConfigured) {
+                    setServerIecloudbaseConfigured(true);
+                }
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
     const setCustomBaseUrl = url => { setCustomBaseUrlState(url); localStorage.setItem('custom_base_url', url); };
 
     const updateApiKey = (provider, key) => {
@@ -250,7 +265,7 @@ export function ChatProvider({ children }) {
     const fetchModels = useCallback(async () => {
         setIsLoadingModels(true);
         try {
-            const models = await modelService.getAllModels(apiKeys, { customBaseUrl });
+            const models = await modelService.getAllModels(apiKeys, { customBaseUrl, serverIecloudbaseConfigured });
             setAvailableModels(models);
 
             // Auto-select first available model if none selected
@@ -269,15 +284,15 @@ export function ChatProvider({ children }) {
         } finally {
             setIsLoadingModels(false);
         }
-    }, [apiKeys, selectedModel, customBaseUrl]);
+    }, [apiKeys, selectedModel, customBaseUrl, serverIecloudbaseConfigured]);
 
-    // Fetch models when API keys change
-    const keySignature = keyProviders.map(provider => apiKeys[provider]).join('\n') + customBaseUrl;
+    // Fetch models when API keys or server-side ieCloudbase config change
+    const keySignature = keyProviders.map(provider => apiKeys[provider]).join('\n') + customBaseUrl + String(serverIecloudbaseConfigured);
     useEffect(() => {
-        if (keySignature.trim()) {
+        if (keySignature.trim() || serverIecloudbaseConfigured) {
             fetchModels();
         }
-    }, [keySignature]);
+    }, [keySignature, serverIecloudbaseConfigured]);
 
     // Update capabilities dynamically when model or provider changes
     useEffect(() => {
@@ -345,6 +360,7 @@ export function ChatProvider({ children }) {
             refreshModels,
             apiKeys,
             updateApiKey,
+            serverIecloudbaseConfigured,
             customBaseUrl,
             setCustomBaseUrl,
             clearChat,
