@@ -5,7 +5,7 @@ WORKDIR /app
 
 # System dependencies + Bun + default execution engines (Python, Git, FFmpeg, Blender, etc.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates unzip git python3 python3-pip ffmpeg \
+    curl ca-certificates unzip git python3 python3-pip python3-venv ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL https://bun.sh/install | bash
 

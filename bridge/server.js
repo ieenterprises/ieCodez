@@ -1567,6 +1567,9 @@ function getExtraEnginePathDirs() {
     const dirs = [];
     if (fs.existsSync(ENGINES_ROOT)) {
         dirs.push(ENGINES_ROOT);
+        dirs.push(path.join(ENGINES_ROOT, 'bin'));
+        dirs.push(path.join(ENGINES_ROOT, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin'));
+        dirs.push(path.join(ENGINES_ROOT, 'npm-global', 'bin'));
         try {
             for (const entry of fs.readdirSync(ENGINES_ROOT, { withFileTypes: true })) {
                 if (entry.isDirectory()) {
@@ -1707,18 +1710,39 @@ async function handleInstallEngine(req, res) {
 
     let cmd = '';
     let args = [];
+    const installEnv = {
+        ...process.env,
+        UV_TOOL_BIN_DIR: path.join(ENGINES_ROOT, 'bin'),
+        UV_TOOL_DIR: path.join(ENGINES_ROOT, 'uv-tools'),
+    };
     if (method === 'pip') {
-        cmd = process.platform === 'win32' ? 'python' : 'python3';
-        args = ['-m', 'pip', 'install', '--upgrade', pkg];
+        const venvDir = path.join(ENGINES_ROOT, 'venv');
+        const venvPip = path.join(venvDir, process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'pip.exe' : 'pip');
+        const pyCmd = process.platform === 'win32' ? 'python' : 'python3';
+        if (!fs.existsSync(venvPip)) {
+            try {
+                execFileSync(pyCmd, ['-m', 'venv', venvDir], { timeout: 60000, stdio: 'pipe' });
+            } catch { /* fall back to --break-system-packages if venv unavailable */ }
+        }
+        if (fs.existsSync(venvPip)) {
+            cmd = venvPip;
+            args = ['install', '--upgrade', pkg];
+        } else {
+            cmd = pyCmd;
+            args = ['-m', 'pip', 'install', '--break-system-packages', '--upgrade', pkg];
+        }
     } else if (method === 'uv') {
+        fs.mkdirSync(path.join(ENGINES_ROOT, 'bin'), { recursive: true });
         cmd = 'uv';
         args = ['tool', 'install', pkg];
     } else if (method === 'npm') {
+        const npmPrefix = path.join(ENGINES_ROOT, 'npm-global');
+        fs.mkdirSync(npmPrefix, { recursive: true });
         cmd = 'npm';
-        args = ['install', '-g', pkg];
+        args = ['install', '-g', '--prefix', npmPrefix, pkg];
     } else if (method === 'apt') {
-        cmd = 'apt-get';
-        args = ['install', '-y', pkg];
+        cmd = 'sh';
+        args = ['-c', `apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkg.replace(/[^a-zA-Z0-9.+_-]/g, '')}`];
     } else if (method === 'winget') {
         cmd = 'winget';
         args = ['install', '--id', pkg, '-e', '--accept-source-agreements', '--accept-package-agreements'];
@@ -1729,7 +1753,7 @@ async function handleInstallEngine(req, res) {
     const output = await new Promise((resolve, reject) => {
         const child = spawn(cmd, args, {
             cwd: ENGINES_ROOT,
-            env: process.env,
+            env: installEnv,
             shell: process.platform === 'win32',
         });
         let buf = '';
