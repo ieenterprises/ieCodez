@@ -767,7 +767,7 @@ const server = http.createServer((req, res) => {
                 }
             }
 
-            const upstreamRes = await fetch(`${targetBase}/chat/completions`, {
+            let upstreamRes = await fetch(`${targetBase}/chat/completions`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${targetKey}`,
@@ -784,7 +784,42 @@ const server = http.createServer((req, res) => {
                 }),
             });
 
-            const data = await upstreamRes.json();
+            let data = await upstreamRes.json();
+            let usedJsonFallback = false;
+
+            if (!upstreamRes.ok && oaiTools?.length) {
+                const targetTool = (body.tool_choice?.name && oaiTools.find(t => t.function.name === body.tool_choice.name)) || oaiTools[0];
+                const schemaStr = JSON.stringify(targetTool.function.parameters || {});
+                const flattened = oaiMessages.map(msg => {
+                    if (msg.role === 'tool') return { role: 'user', content: `Tool result: ${msg.content || ''}` };
+                    if (msg.tool_calls) return { role: 'assistant', content: `${msg.content || ''} ${JSON.stringify(msg.tool_calls)}`.trim() };
+                    return msg;
+                });
+                flattened.push({
+                    role: 'system',
+                    content: `Return ONLY a valid JSON object matching this schema for tool "${targetTool.function.name}" (no markdown fences, no extra text): ${schemaStr}`,
+                });
+                const fbRes = await fetch(`${targetBase}/chat/completions`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${targetKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        model: targetModel,
+                        messages: flattened,
+                        max_tokens: body.max_tokens || 4096,
+                        ...(typeof body.temperature === 'number' ? { temperature: body.temperature } : {}),
+                        stream: false,
+                    }),
+                });
+                if (fbRes.ok) {
+                    upstreamRes = fbRes;
+                    data = await fbRes.json();
+                    usedJsonFallback = targetTool.function.name;
+                }
+            }
+
             if (!upstreamRes.ok) {
                 res.writeHead(upstreamRes.status, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: data?.error?.message || JSON.stringify(data) } }));
@@ -794,19 +829,32 @@ const server = http.createServer((req, res) => {
             const text = choiceMsg.content || '';
             const toolCalls = Array.isArray(choiceMsg.tool_calls) ? choiceMsg.tool_calls : [];
             const contentBlocks = [];
-            if (text) contentBlocks.push({ type: 'text', text });
-            for (const tc of toolCalls) {
+            if (usedJsonFallback && !toolCalls.length && text) {
+                const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+                const jsonMatch = cleaned.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
                 let parsedInput = {};
-                try { parsedInput = JSON.parse(tc.function?.arguments || '{}'); } catch { parsedInput = {}; }
+                try { parsedInput = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned); } catch { parsedInput = {}; }
                 contentBlocks.push({
                     type: 'tool_use',
-                    id: tc.id || `toolu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    name: tc.function?.name || 'tool',
+                    id: `toolu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    name: usedJsonFallback,
                     input: parsedInput,
                 });
+            } else {
+                if (text) contentBlocks.push({ type: 'text', text });
+                for (const tc of toolCalls) {
+                    let parsedInput = {};
+                    try { parsedInput = JSON.parse(tc.function?.arguments || '{}'); } catch { parsedInput = {}; }
+                    contentBlocks.push({
+                        type: 'tool_use',
+                        id: tc.id || `toolu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        name: tc.function?.name || 'tool',
+                        input: parsedInput,
+                    });
+                }
             }
             if (!contentBlocks.length) contentBlocks.push({ type: 'text', text: '' });
-            const stopReason = toolCalls.length ? 'tool_use' : 'end_turn';
+            const stopReason = (toolCalls.length || (usedJsonFallback && contentBlocks.some(b => b.type === 'tool_use'))) ? 'tool_use' : 'end_turn';
             const msgId = `msg_${Date.now()}`;
             const usage = {
                 input_tokens: data?.usage?.prompt_tokens || 0,
