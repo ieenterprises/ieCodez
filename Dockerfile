@@ -15,7 +15,7 @@ ENV PATH="/root/.bun/bin:/data/engines:${PATH}"
 
 # Install bridge dependencies
 COPY bridge/package*.json ./bridge/
-RUN cd bridge && npm ci --omit=dev
+RUN cd bridge && npm install --omit=dev
 
 # Build ieCodez-frontend
 COPY ieCodez-frontend/package*.json ./ieCodez-frontend/

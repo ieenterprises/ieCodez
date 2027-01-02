@@ -68,6 +68,40 @@ export function ChatProvider({ children }) {
         localStorage.setItem('custom_system_prompt', prompt);
     }, []);
 
+    const dbHydratedRef = useRef(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        fetch(`${BRIDGE_HTTP}/api/db/state`)
+            .then(r => r.json())
+            .then(res => {
+                if (cancelled || !res?.ok || !res.state) return;
+                const remoteChats = res.state.chats;
+                if (validChatImport(remoteChats) && remoteChats.length) {
+                    setChats(prev => {
+                        const map = new Map();
+                        for (const c of prev) {
+                            if (c?.id && (c.messages?.length > 0 || prev.length > 1)) map.set(c.id, c);
+                        }
+                        for (const c of remoteChats) {
+                            const existing = map.get(c.id);
+                            if (!existing || (c.updatedAt || 0) >= (existing.updatedAt || 0)) {
+                                map.set(c.id, { ...c, artifacts: c.artifacts || [] });
+                            }
+                        }
+                        const merged = [...map.values()].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+                        return merged.length ? merged : prev;
+                    });
+                    if (res.state.currentChatId && remoteChats.some(c => c.id === res.state.currentChatId)) {
+                        setCurrentChatId(prev => prev && chats.some(c => c.id === prev && c.messages?.length > 0) ? prev : res.state.currentChatId);
+                    }
+                }
+            })
+            .catch(() => {})
+            .finally(() => { dbHydratedRef.current = true; });
+        return () => { cancelled = true; };
+    }, []);
+
     useEffect(() => {
         if (historyNeedsRecovery.current) { setPersistenceError('Saved history could not be read and has not been overwritten. Import a valid backup or explicitly delete saved chats in Data controls to resume saving.'); return; }
         try {
@@ -77,7 +111,16 @@ export function ChatProvider({ children }) {
         } catch {
             setPersistenceError('Browser storage is full or unavailable. Export your chats before closing this page.');
         }
-    }, [chats, currentChatId]);
+        if (!dbHydratedRef.current || isIncognitoMode) return;
+        const timer = setTimeout(() => {
+            fetch(`${BRIDGE_HTTP}/api/db/state`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ state: { chats, currentChatId } }),
+            }).catch(() => {});
+        }, 800);
+        return () => clearTimeout(timer);
+    }, [chats, currentChatId, isIncognitoMode]);
 
     const createNewChat = useCallback((initial = {}) => {
         const newChat = makeChat(initial);
@@ -227,15 +270,22 @@ export function ChatProvider({ children }) {
 
     useEffect(() => {
         let cancelled = false;
-        fetch(`${BRIDGE_HTTP}/api/config`)
-            .then(r => r.json())
-            .then(cfg => {
-                if (!cancelled && cfg?.iecloudbaseConfigured) {
-                    setServerIecloudbaseConfigured(true);
-                }
-            })
-            .catch(() => {});
-        return () => { cancelled = true; };
+        const loadServerConfig = async () => {
+            for (const url of [`${BRIDGE_HTTP}/api/config`, `${BRIDGE_HTTP}/api/engines`]) {
+                try {
+                    const r = await fetch(url);
+                    if (!r.ok) continue;
+                    const cfg = await r.json();
+                    if (!cancelled && cfg?.iecloudbaseConfigured) {
+                        setServerIecloudbaseConfigured(true);
+                        return;
+                    }
+                } catch { /* try next */ }
+            }
+        };
+        loadServerConfig();
+        const retryTimer = setTimeout(() => { if (!cancelled) loadServerConfig(); }, 2500);
+        return () => { cancelled = true; clearTimeout(retryTimer); };
     }, []);
     const setCustomBaseUrl = url => { setCustomBaseUrlState(url); localStorage.setItem('custom_base_url', url); };
 

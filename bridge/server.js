@@ -51,6 +51,74 @@ const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
 const protoDescriptor = grpc.loadPackageDefinition(packageDefinition);
 const AgentService = protoDescriptor.openclaude.v1.AgentService;
 
+let activeModelConfig = {
+    provider: process.env.IECLOUDBASE_API_KEY ? 'iecloudbase' : '',
+    baseUrl: process.env.IECLOUDBASE_BASE_URL || PROVIDER_BASE_URLS.iecloudbase,
+    apiKey: process.env.IECLOUDBASE_API_KEY || '',
+    model: process.env.IECLOUDBASE_MODEL || 'google/gemma-4-31B-it',
+};
+
+let pgPool = null;
+async function getPgPool() {
+    if (!process.env.DATABASE_URL) return null;
+    if (pgPool) return pgPool;
+    try {
+        const { default: pg } = await import('pg');
+        const isLocal = /localhost|127\.0\.0\.1/i.test(process.env.DATABASE_URL);
+        pgPool = new pg.Pool({
+            connectionString: process.env.DATABASE_URL,
+            ssl: isLocal ? false : { rejectUnauthorized: false },
+            max: 5,
+        });
+        await pgPool.query(`CREATE TABLE IF NOT EXISTS iecodez_state (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW())`);
+        return pgPool;
+    } catch (err) {
+        console.warn('Postgres unavailable, falling back to file DB:', err?.message || err);
+        pgPool = null;
+        return null;
+    }
+}
+
+async function readDbState() {
+    const pool = await getPgPool();
+    if (pool) {
+        try {
+            const { rows } = await pool.query('SELECT data FROM iecodez_state WHERE id = $1', ['default']);
+            if (rows.length && rows[0]?.data) return rows[0].data;
+        } catch (err) {
+            console.warn('Postgres read error:', err?.message || err);
+        }
+    }
+    try {
+        return fs.existsSync(DB_PATH) ? JSON.parse(fs.readFileSync(DB_PATH, 'utf8') || '{}') : {};
+    } catch {
+        return {};
+    }
+}
+
+async function writeDbState(patch) {
+    const current = await readDbState();
+    const next = { ...current, ...(patch && typeof patch === 'object' ? patch : {}) };
+    const pool = await getPgPool();
+    if (pool) {
+        try {
+            await pool.query(
+                `INSERT INTO iecodez_state (id, data, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+                ['default', JSON.stringify(next)]
+            );
+        } catch (err) {
+            console.warn('Postgres write error:', err?.message || err);
+        }
+    }
+    try {
+        fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+        fs.writeFileSync(DB_PATH, JSON.stringify(next, null, 2), 'utf8');
+    } catch (err) {
+        console.warn('File DB write error:', err?.message || err);
+    }
+    return next;
+}
+
 function buildProviderEnv({ provider, apiKey, baseUrl, model }) {
     const env = { ...process.env };
     // Clear previous provider overrides so switching providers in UI is clean
@@ -77,6 +145,10 @@ function buildProviderEnv({ provider, apiKey, baseUrl, model }) {
             env.OPENAI_BASE_URL = process.env.IECLOUDBASE_BASE_URL || PROVIDER_BASE_URLS.iecloudbase;
             env.OPENAI_API_KEY = process.env.IECLOUDBASE_API_KEY;
             env.OPENAI_MODEL = process.env.IECLOUDBASE_MODEL || 'google/gemma-4-31B-it';
+            env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${BRIDGE_PORT}/api/anthropic-shim`;
+            env.ANTHROPIC_API_KEY = 'iecodez-active-model';
+            env.ANTHROPIC_MODEL = env.OPENAI_MODEL;
+            activeModelConfig = { provider: 'iecloudbase', baseUrl: env.OPENAI_BASE_URL, apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL };
         }
         return env;
     }
@@ -85,20 +157,30 @@ function buildProviderEnv({ provider, apiKey, baseUrl, model }) {
         if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
         if (model) env.ANTHROPIC_MODEL = model;
         if (baseUrl) env.ANTHROPIC_BASE_URL = baseUrl;
+        activeModelConfig = { provider: 'anthropic', baseUrl: baseUrl || 'https://api.anthropic.com/v1', apiKey: apiKey || '', model: model || '' };
     } else if (provider === 'gemini') {
         env.OPENCLAUDE_USE_GEMINI = '1';
         if (apiKey) env.GEMINI_API_KEY = apiKey;
         if (model) env.GEMINI_MODEL = model;
+        activeModelConfig = { provider: 'gemini', baseUrl: '', apiKey: apiKey || '', model: model || '' };
     } else if (provider === 'ollama') {
         env.OPENCLAUDE_USE_OPENAI = '1';
         env.OPENAI_BASE_URL = baseUrl || PROVIDER_BASE_URLS.ollama;
         env.OPENAI_API_KEY = apiKey || 'ollama';
         if (model) env.OPENAI_MODEL = model;
+        env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${BRIDGE_PORT}/api/anthropic-shim`;
+        env.ANTHROPIC_API_KEY = 'iecodez-active-model';
+        if (model) env.ANTHROPIC_MODEL = model;
+        activeModelConfig = { provider: 'ollama', baseUrl: env.OPENAI_BASE_URL, apiKey: env.OPENAI_API_KEY, model: model || '' };
     } else if (provider === 'lmstudio') {
         env.OPENCLAUDE_USE_OPENAI = '1';
         env.OPENAI_BASE_URL = baseUrl || PROVIDER_BASE_URLS.lmstudio;
         env.OPENAI_API_KEY = apiKey || 'lmstudio';
         if (model) env.OPENAI_MODEL = model;
+        env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${BRIDGE_PORT}/api/anthropic-shim`;
+        env.ANTHROPIC_API_KEY = 'iecodez-active-model';
+        if (model) env.ANTHROPIC_MODEL = model;
+        activeModelConfig = { provider: 'lmstudio', baseUrl: env.OPENAI_BASE_URL, apiKey: env.OPENAI_API_KEY, model: model || '' };
     } else {
         // iecloudbase, openai, groq, openrouter, mistral, deepseek, xai, together, cerebras, fireworks, custom
         env.OPENCLAUDE_USE_OPENAI = '1';
@@ -107,6 +189,12 @@ function buildProviderEnv({ provider, apiKey, baseUrl, model }) {
         if (resolvedBase) env.OPENAI_BASE_URL = resolvedBase;
         if (resolvedKey) env.OPENAI_API_KEY = resolvedKey;
         if (model) env.OPENAI_MODEL = model;
+        if (resolvedBase && resolvedKey) {
+            env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${BRIDGE_PORT}/api/anthropic-shim`;
+            env.ANTHROPIC_API_KEY = 'iecodez-active-model';
+            if (model) env.ANTHROPIC_MODEL = model;
+            activeModelConfig = { provider, baseUrl: resolvedBase, apiKey: resolvedKey, model: model || '' };
+        }
     }
 
     return env;
@@ -590,26 +678,108 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    if (reqUrl.pathname === '/api/anthropic-shim/v1/messages' && req.method === 'POST') {
+        (async () => {
+            const body = await readJsonBody(req);
+            const targetBase = (activeModelConfig.baseUrl || process.env.IECLOUDBASE_BASE_URL || PROVIDER_BASE_URLS.iecloudbase).replace(/\/+$/, '');
+            const targetKey = activeModelConfig.apiKey || process.env.IECLOUDBASE_API_KEY || '';
+            const targetModel = activeModelConfig.model || process.env.IECLOUDBASE_MODEL || body.model || 'google/gemma-4-31B-it';
+            if (!targetKey) {
+                res.writeHead(401, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'No active AI model API key configured.' } }));
+                return;
+            }
+
+            const oaiMessages = [];
+            if (body.system) {
+                const sysText = Array.isArray(body.system) ? body.system.map(b => b.text || '').join('\n') : String(body.system);
+                if (sysText.trim()) oaiMessages.push({ role: 'system', content: sysText });
+            }
+            for (const m of (Array.isArray(body.messages) ? body.messages : [])) {
+                if (typeof m.content === 'string') {
+                    oaiMessages.push({ role: m.role, content: m.content });
+                } else if (Array.isArray(m.content)) {
+                    const textParts = m.content.filter(p => p.type === 'text').map(p => p.text || '').join('\n');
+                    oaiMessages.push({ role: m.role, content: textParts || '' });
+                }
+            }
+
+            const upstreamRes = await fetch(`${targetBase}/chat/completions`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${targetKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    model: targetModel,
+                    messages: oaiMessages,
+                    max_tokens: body.max_tokens || 4096,
+                    ...(typeof body.temperature === 'number' ? { temperature: body.temperature } : {}),
+                    stream: false,
+                }),
+            });
+
+            const data = await upstreamRes.json();
+            if (!upstreamRes.ok) {
+                res.writeHead(upstreamRes.status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: data?.error?.message || JSON.stringify(data) } }));
+                return;
+            }
+            const text = data?.choices?.[0]?.message?.content || '';
+            const msgId = `msg_${Date.now()}`;
+            const usage = {
+                input_tokens: data?.usage?.prompt_tokens || 0,
+                output_tokens: data?.usage?.completion_tokens || 0,
+            };
+
+            if (body.stream) {
+                res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+                const sendEvt = (evt, payload) => res.write(`event: ${evt}\ndata: ${JSON.stringify(payload)}\n\n`);
+                sendEvt('message_start', { type: 'message_start', message: { id: msgId, type: 'message', role: 'assistant', content: [], model: targetModel, stop_reason: null, usage } });
+                sendEvt('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+                if (text) sendEvt('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+                sendEvt('content_block_stop', { type: 'content_block_stop', index: 0 });
+                sendEvt('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage });
+                sendEvt('message_stop', { type: 'message_stop' });
+                res.end();
+            } else {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    id: msgId,
+                    type: 'message',
+                    role: 'assistant',
+                    model: targetModel,
+                    content: [{ type: 'text', text }],
+                    stop_reason: 'end_turn',
+                    stop_sequence: null,
+                    usage,
+                }));
+            }
+        })().catch(err => {
+            if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: err?.message || 'Anthropic shim error' } }));
+        });
+        return;
+    }
+
     if (reqUrl.pathname === '/api/db/state' && req.method === 'GET') {
-        try {
-            const state = fs.existsSync(DB_PATH) ? JSON.parse(fs.readFileSync(DB_PATH, 'utf8')) : {};
+        readDbState().then(state => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: true, state }));
-        } catch (err) {
+            res.end(JSON.stringify({ ok: true, backend: pgPool ? 'postgres' : 'file', state }));
+        }).catch(err => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: false, state: {}, error: err?.message || 'DB read failed' }));
-        }
+        });
         return;
     }
 
     if (reqUrl.pathname === '/api/db/state' && req.method === 'POST') {
         readJsonBody(req).then(body => {
-            fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-            const current = fs.existsSync(DB_PATH) ? JSON.parse(fs.readFileSync(DB_PATH, 'utf8') || '{}') : {};
-            const next = { ...current, ...(body?.state && typeof body.state === 'object' ? body.state : body) };
-            fs.writeFileSync(DB_PATH, JSON.stringify(next, null, 2), 'utf8');
+            const patch = body?.state && typeof body.state === 'object' ? body.state : body;
+            return writeDbState(patch);
+        }).then(() => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: true }));
+            res.end(JSON.stringify({ ok: true, backend: pgPool ? 'postgres' : 'file' }));
         }).catch(err => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: false, error: err?.message || 'DB write failed' }));
@@ -894,9 +1064,6 @@ async function getGitHubTreeCached(repo, branch) {
 
 function resolvePreviewTarget(relPath) {
     const clean = (relPath || '').replace(/^\/+/, '');
-    const targetPath = path.resolve(DEFAULT_CWD, clean);
-    if (!targetPath.startsWith(path.resolve(DEFAULT_CWD))) return 'forbidden';
-    const fallbackPath = path.resolve(OPENCLAUDE_DIR, clean);
     const tryResolve = (p) => {
         try {
             const s = fs.statSync(p);
@@ -908,12 +1075,37 @@ function resolvePreviewTarget(relPath) {
             return { p, s };
         } catch { return null; }
     };
-    let resolved = tryResolve(targetPath);
-    if ((!resolved || resolved.s.size === 0) && fallbackPath.startsWith(path.resolve(OPENCLAUDE_DIR))) {
-        const fb = tryResolve(fallbackPath);
-        if (fb && fb.s.size > 0) resolved = fb;
+
+    const roots = [
+        path.resolve(DEFAULT_CWD),
+        path.resolve(OPENCLAUDE_DIR),
+        path.resolve(ENGINES_ROOT),
+        path.resolve(os.tmpdir()),
+    ];
+
+    // Support explicit prefixes: engines/... , data/engines/... , tmp/...
+    let subClean = clean;
+    if (/^data\/engines\//i.test(clean)) subClean = clean.slice('data/engines/'.length);
+    else if (/^engines\//i.test(clean)) subClean = clean.slice('engines/'.length);
+    else if (/^tmp\//i.test(clean)) subClean = clean.slice('tmp/'.length);
+
+    for (const root of roots) {
+        const candidate = path.resolve(root, subClean === clean ? clean : subClean);
+        if (!candidate.startsWith(root)) continue;
+        const hit = tryResolve(candidate);
+        if (hit && hit.s.size > 0) return hit;
+        if (subClean !== clean) {
+            const rawCandidate = path.resolve(root, clean);
+            if (rawCandidate.startsWith(root)) {
+                const rawHit = tryResolve(rawCandidate);
+                if (rawHit && rawHit.s.size > 0) return rawHit;
+            }
+        }
     }
-    return resolved;
+
+    const defaultTarget = path.resolve(DEFAULT_CWD, clean);
+    if (!defaultTarget.startsWith(path.resolve(DEFAULT_CWD))) return 'forbidden';
+    return null;
 }
 
 function resolveProjectRoot(relPath) {
@@ -1760,7 +1952,7 @@ function getReadyEnginesPromptHint(disabledEngines = []) {
     const parts = [];
     if (enabled.length) {
         const summary = enabled.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
-        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py; on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps so it renders quickly without timing out, and never run "tail -f" on background logs — use "tail -n 20" or "sleep" instead; provide a ${PUBLIC_URL}/preview/<file> link).`);
+        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (all engines inherit the active ieCodez AI model via OPENAI_* and ANTHROPIC_* env vars; for Blender on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps; never run "tail -f" on background logs — use "tail -n 20" or "sleep"; link any created files via ${PUBLIC_URL}/preview/<file> or ${PUBLIC_URL}/preview/engines/<subpath>).`);
     } else {
         parts.push('Available Execution Engines on Host: NONE (all installed engines are currently toggled OFF / suspended by the user). Do NOT invoke any execution engine CLIs.');
     }
@@ -1777,6 +1969,7 @@ async function handleScanEngines(res) {
     res.end(JSON.stringify({
         ok: true,
         enginesDir: ENGINES_ROOT,
+        iecloudbaseConfigured: Boolean(process.env.IECLOUDBASE_API_KEY),
         readyCount,
         totalCount: engines.length,
         engines,
