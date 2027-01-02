@@ -811,3 +811,12 @@
 
 .plugin-source-link { color: #2563eb; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
 .plugin-source-link:hover { color: #1d4ed8; }
+
+.chat-created-files { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-family: var(--font-inter); }
+.chat-created-files-label { font-size: 11.5px; font-weight: 600; color: var(--text-tertiary); padding-top: 4px; }
+.chat-created-files-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-created-file-pill { display: inline-flex; align-items: center; border: 1px solid var(--chat-border); border-radius: 8px; background: var(--bg-secondary); overflow: hidden; }
+.chat-created-file-open { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 12px; color: var(--text-primary); }
+.chat-created-file-open:hover { background: var(--bg-hover); }
+.chat-created-file-dl { display: inline-flex; align-items: center; justify-content: center; padding: 5px 7px; border-left: 1px solid var(--chat-border); color: var(--text-secondary); }
+.chat-created-file-dl:hover { background: var(--bg-hover); color: var(--text-primary); }

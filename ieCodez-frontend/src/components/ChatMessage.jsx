@@ -9,6 +9,45 @@ import { useTheme } from '../context/ThemeContext';
 import { CitationDisplay } from './CitationDisplay';
 import { ThinkingDisplay } from './ThinkingDisplay';
 import { downloadText } from '../lib/chat-ui';
+import { BRIDGE_HTTP } from '../lib/plugins';
+
+function toPreviewRelPath(rawPath) {
+    let p = String(rawPath || '').trim().replace(/^['"]|['"]$/g, '');
+    if (!p) return '';
+    p = p.replace(/^\/app\/ieCodez\//i, '').replace(/^\/app\//i, '').replace(/^\/data\/engines\//i, 'engines/').replace(/^\/tmp\//i, 'tmp/');
+    p = p.replace(/^[a-zA-Z]:[\\/][^\\/]+[\\/][^\\/]+[\\/]/, '');
+    return p.replace(/^\/+/, '');
+}
+
+function extractCreatedFiles(toolEvents = []) {
+    const seen = new Map();
+    const addFile = (raw) => {
+        const rel = toPreviewRelPath(raw);
+        if (!rel || rel.startsWith('.claude/') || rel.includes('..') || rel.length > 220) return;
+        const name = rel.split('/').pop() || rel;
+        if (!name || !name.includes('.')) return;
+        if (!seen.has(rel)) seen.set(rel, { relPath: rel, name });
+    };
+    for (const ev of toolEvents) {
+        if (!ev || ev.status === 'error') continue;
+        const toolName = String(ev.name || '').toLowerCase();
+        let args = {};
+        try { args = JSON.parse(ev.argumentsJson || '{}'); } catch { args = {}; }
+        if (toolName === 'write' || toolName === 'edit' || toolName === 'notebookedit') {
+            addFile(args.file_path || args.path || args.target_file);
+        } else if (toolName === 'bash') {
+            const cmd = String(args.command || '');
+            for (const m of cmd.matchAll(/(?:--out|--write-media|-o)\s+([^\s;&|"'`]+|["'][^"']+["'])/g)) {
+                addFile(m[1]);
+            }
+            const out = String(ev.output || '');
+            for (const m of out.matchAll(/Generated\s+([^\s\r\n]+)\s+using\b/g)) {
+                addFile(m[1]);
+            }
+        }
+    }
+    return [...seen.values()];
+}
 
 function CopyButton({ text, label = 'Copy', className = '' }) {
     const [state, setState] = useState('idle');
@@ -78,7 +117,8 @@ export function ChatMessage({ message, onEdit, onRetry, onOpenPlugin, streaming 
     const [expandedToolIds, setExpandedToolIds] = useState({});
     const [expandedRawToolIds, setExpandedRawToolIds] = useState({});
     const toolEvents = Array.isArray(message.metadata?.toolEvents) ? message.metadata.toolEvents : [];
-    const { setCurrentArtifactId, setIsArtifactOpen, openSkillInSidePanel } = useChat();
+    const createdFiles = !isUser ? extractCreatedFiles(toolEvents) : [];
+    const { setCurrentArtifactId, setIsArtifactOpen, openSkillInSidePanel, openInSidePanel } = useChat();
     const userSkills = message.metadata?.skills || [];
     const usedSkills = message.metadata?.usedSkills || [];
     const segments = [];
@@ -194,6 +234,38 @@ export function ChatMessage({ message, onEdit, onRetry, onOpenPlugin, streaming 
                     {message.content}
                 </p>
             ) : segments}
+            {!isUser && createdFiles.length > 0 && (
+                <div className="chat-created-files" aria-label="Created files">
+                    <span className="chat-created-files-label">Files</span>
+                    <div className="chat-created-files-list">
+                        {createdFiles.map(f => {
+                            const fileUrl = `${BRIDGE_HTTP}/preview/${encodeURI(f.relPath)}`;
+                            return (
+                                <span key={f.relPath} className="chat-created-file-pill">
+                                    <button
+                                        type="button"
+                                        className="chat-created-file-open"
+                                        title={`Open ${f.relPath} in Side Panel`}
+                                        onClick={() => openInSidePanel(fileUrl)}
+                                    >
+                                        <FileText size={13} />
+                                        <span>{f.name}</span>
+                                    </button>
+                                    <a
+                                        className="chat-created-file-dl"
+                                        href={fileUrl}
+                                        download={f.name}
+                                        title={`Download ${f.name}`}
+                                        aria-label={`Download ${f.name}`}
+                                    >
+                                        <Download size={12} />
+                                    </a>
+                                </span>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
             {!isUser && !!message.metadata?.searchSources?.length && <CitationDisplay sources={message.metadata.searchSources} searchQuery={message.metadata.searchQuery} />}
         </div>
         {!streaming && <div className="message-actions">

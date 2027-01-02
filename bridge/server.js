@@ -456,9 +456,21 @@ const server = http.createServer((req, res) => {
                 ], { stdio: 'ignore' });
             } else {
                 if (info.singleFile) {
-                    execFileSync('zip', [tmpZip, path.basename(info.singleFile)], { cwd: path.dirname(info.singleFile), stdio: 'ignore' });
+                    try {
+                        execFileSync('zip', [tmpZip, path.basename(info.singleFile)], { cwd: path.dirname(info.singleFile), stdio: 'ignore' });
+                    } catch {
+                        execFileSync('python3', ['-m', 'zipfile', '-c', tmpZip, path.basename(info.singleFile)], { cwd: path.dirname(info.singleFile), stdio: 'ignore' });
+                    }
                 } else {
-                    execFileSync('zip', ['-r', tmpZip, '.'], { cwd: info.projectDir, stdio: 'ignore' });
+                    try {
+                        execFileSync('zip', ['-r', tmpZip, '.', '-x', 'node_modules/*', '.git/*'], { cwd: info.projectDir, stdio: 'ignore' });
+                    } catch {
+                        execFileSync('python3', [
+                            '-c',
+                            'import os,sys,zipfile; root=sys.argv[1]; out=sys.argv[2]\nwith zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:\n for d,dirs,files in os.walk(root):\n  dirs[:]=[x for x in dirs if x not in ("node_modules",".git")]\n  for f in files:\n   p=os.path.join(d,f); z.write(p, os.path.relpath(p, root))',
+                            info.projectDir, tmpZip
+                        ], { stdio: 'ignore' });
+                    }
                 }
             }
             const zipBuf = fs.readFileSync(tmpZip);

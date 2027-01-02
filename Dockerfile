@@ -5,7 +5,7 @@ WORKDIR /app
 
 # System dependencies + Bun + default execution engines (Python, Git, FFmpeg, Blender, etc.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates unzip xz-utils git python3 python3-pip python3-venv ffmpeg default-jdk-headless blender \
+    curl ca-certificates unzip zip xz-utils git python3 python3-pip python3-venv ffmpeg default-jdk-headless blender \
     libegl1 libgl1 libglvnd0 libxi6 libxrender1 libxxf86vm1 libxfixes3 \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g pnpm@11 \
