@@ -403,18 +403,19 @@ export async function ensureDefaultMarketplaceSynced({ force = false } = {}) {
 }
 
 export async function hydratePluginInstructions(plugin) {
-    if (!plugin || plugin.instructions || !plugin.repo) return plugin;
-    let baseRaw = '';
-    if (typeof plugin.source === 'string' && plugin.source.startsWith('./')) {
-        const sub = plugin.source.slice(2).replace(/\/+$/, '');
-        baseRaw = `https://raw.githubusercontent.com/${plugin.repo}/${plugin.branch || 'main'}/${sub}`;
-    } else if (plugin.source?.url && plugin.source?.path) {
-        const gh = plugin.source.url.replace(/\.git$/, '').match(/github\.com\/([^/]+\/[^/]+)/i);
-        if (gh) {
-            baseRaw = `https://raw.githubusercontent.com/${gh[1]}/${plugin.source.ref || 'main'}/${plugin.source.path.replace(/^\/+/, '')}`;
-        }
+    if (!plugin || (plugin.instructions && plugin.instructions.length > 200)) return plugin;
+    const repo = resolvePluginGitHubRepo(plugin);
+    if (!repo) return plugin;
+    const branch = plugin.branch || 'main';
+    let cleanSource = '';
+    if (typeof plugin.source === 'string') {
+        cleanSource = plugin.source.replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
+    } else if (plugin.source?.path) {
+        cleanSource = String(plugin.source.path).replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
     }
-    if (!baseRaw) return plugin;
+    const baseRaw = cleanSource && cleanSource !== '.'
+        ? `https://raw.githubusercontent.com/${repo}/${branch}/${cleanSource}`
+        : `https://raw.githubusercontent.com/${repo}/${branch}`;
 
     try {
         const mcpRes = await fetch(`${baseRaw}/.mcp.json`);
@@ -431,13 +432,23 @@ export async function hydratePluginInstructions(plugin) {
         // ignore
     }
 
-    for (const rel of ['SKILL.md', 'skills/skill/SKILL.md', 'README.md']) {
+    const candidates = [];
+    if (Array.isArray(plugin.filePaths)) {
+        for (const fp of plugin.filePaths) {
+            if (/SKILL\.md$/i.test(fp)) candidates.push(fp);
+        }
+    }
+    const slug = toSlug(plugin.slug || plugin.id || plugin.name);
+    candidates.push('SKILL.md', `skills/${slug}/SKILL.md`, 'skills/skill/SKILL.md', 'README.md');
+
+    for (const rel of [...new Set(candidates)]) {
         try {
-            const res = await fetch(`${baseRaw}/${rel}`);
+            const url = `https://raw.githubusercontent.com/${repo}/${branch}/${cleanSource && cleanSource !== '.' ? `${cleanSource}/` : ''}${rel.replace(/^\/+/, '')}`;
+            const res = await fetch(url);
             if (res.ok) {
                 const text = (await res.text()).trim();
                 if (text) {
-                    return { ...plugin, instructions: text.slice(0, 4000) };
+                    return { ...plugin, instructions: text.slice(0, 12000) };
                 }
             }
         } catch {
@@ -445,6 +456,27 @@ export async function hydratePluginInstructions(plugin) {
         }
     }
     return plugin;
+}
+
+export function getActiveSkillsPayload() {
+    if (typeof localStorage === 'undefined') return [];
+    const installedIds = loadInstalledPluginIds();
+    if (!installedIds.length) return [];
+    const all = [...loadCustomPlugins(), ...CATALOG_PLUGINS];
+    return all
+        .filter(p => p.kind !== 'Connector' && installedIds.includes(p.id))
+        .map(p => ({
+            id: p.id,
+            slug: toSlug(p.slug || p.id || p.name),
+            name: p.name,
+            description: p.description || '',
+            repo: resolvePluginGitHubRepo(p),
+            branch: p.branch || 'main',
+            source: typeof p.source === 'string' ? p.source : (p.source?.path || ''),
+            filePaths: Array.isArray(p.filePaths) ? p.filePaths.slice(0, 80) : [],
+            instructions: p.instructions || '',
+            files: Array.isArray(p.files) ? p.files.slice(0, 20) : [],
+        }));
 }
 
 export function getActivePluginInstructions() {
@@ -542,6 +574,7 @@ export function getAvailableSkillData(surface = 'chat') {
             groupedPlugins.push({ plugin, slug: pluginSlug, skills: subSkills });
         } else {
             const matchedFile = skillFiles[0] || (plugin.files || [])[0];
+            const repoSkillPath = Array.isArray(plugin.filePaths) ? plugin.filePaths.find(fp => /SKILL\.md$/i.test(fp)) : '';
             const skillObj = {
                 id: plugin.id,
                 slug: pluginSlug,
@@ -551,8 +584,8 @@ export function getAvailableSkillData(surface = 'chat') {
                 author: plugin.author || 'Verified',
                 description: plugin.description || '',
                 instructions: plugin.instructions || matchedFile?.content || plugin.description || '',
-                rawMd: matchedFile?.content || '',
-                filePath: matchedFile?.path || `skills/${pluginSlug}/SKILL.md`,
+                rawMd: matchedFile?.content || (plugin.instructions && plugin.instructions.trim().startsWith('---') ? plugin.instructions : ''),
+                filePath: matchedFile?.path || repoSkillPath || `skills/${pluginSlug}/SKILL.md`,
                 installed: installedIds.includes(plugin.id),
             };
             skillObj.skillMd = formatSkillMarkdown(skillObj);

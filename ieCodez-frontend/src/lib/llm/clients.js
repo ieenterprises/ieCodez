@@ -1,7 +1,7 @@
 // LLM Client Factory with Universal Industry-Standard Reasoning Detection
 // Supports API-level reasoning_content/reasoning/thinking/thought AND live tag streaming (<think>, <thinking>)
 import { providerInfo } from './providers.js';
-import { getActivePluginInstructions, BRIDGE_HTTP } from '../plugins.js';
+import { getActivePluginInstructions, getActiveSkillsPayload, BRIDGE_HTTP } from '../plugins.js';
 import { loadDisabledEngines } from '../engines.js';
 
 export async function* readStreamLines(stream) {
@@ -1167,6 +1167,7 @@ export class OpenClaudeClient extends BaseClient {
                     model: modelId && modelId !== 'openclaude-default' ? modelId : undefined,
                     mcpServers: Array.isArray(options.mcpServers) ? options.mcpServers : [],
                     connectorPermissions: options.connectorPermissions || {},
+                    installedSkills: getActiveSkillsPayload(),
                     disabledEngines: loadDisabledEngines(),
                     sessionId,
                 }));

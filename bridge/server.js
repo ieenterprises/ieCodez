@@ -1489,10 +1489,17 @@ wss.on('connection', (ws) => {
                 if (data.connectorPermissions && typeof data.connectorPermissions === 'object') {
                     syncCliPermissions(effectiveCwd, data.connectorPermissions);
                 }
+                let syncedSkillDirs = [];
+                if (Array.isArray(data.installedSkills) && data.installedSkills.length) {
+                    syncedSkillDirs = await syncCliSkills(effectiveCwd, data.installedSkills);
+                }
 
+                const skillsPathHint = syncedSkillDirs.length
+                    ? `\n\n[Installed Skills synced to disk: ${syncedSkillDirs.map(s => `${s.slug} -> .claude/skills/${s.slug}/SKILL.md`).join(', ')}. Use Read or Skill tool to read their SKILL.md and reference files before writing code.]`
+                    : '';
                 const enginesHint = getReadyEnginesPromptHint(data.disabledEngines);
                 const request = {
-                    message: `${String(data.message || '')}${enginesHint}`,
+                    message: `${String(data.message || '')}${skillsPathHint}${enginesHint}`,
                     working_directory: effectiveCwd,
                     session_id: String(data.sessionId || ''),
                 };
@@ -1806,6 +1813,89 @@ async function handleComposioConnections(reqUrl, res) {
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, connections: [...byPlugin.values()] }));
+}
+
+async function syncCliSkills(workingDir, installedSkills = []) {
+    const synced = [];
+    const targetRoots = [...new Set([workingDir, OPENCLAUDE_DIR].filter(Boolean))];
+    for (const skill of installedSkills) {
+        if (!skill || !skill.slug) continue;
+        const slug = String(skill.slug).replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+        if (!slug) continue;
+
+        let skillMd = '';
+        if (Array.isArray(skill.files)) {
+            const f = skill.files.find(x => /SKILL\.md$/i.test(x?.path || x?.name || ''));
+            if (f?.content) skillMd = f.content;
+        }
+        if (!skillMd && skill.instructions && skill.instructions.trim().length > 80) {
+            skillMd = skill.instructions.trim().startsWith('---')
+                ? skill.instructions
+                : `---\nname: ${slug}\ndescription: ${String(skill.description || '').replace(/\n+/g, ' ')}\n---\n\n${skill.instructions}`;
+        }
+
+        const repo = String(skill.repo || '').trim();
+        const branch = String(skill.branch || 'main').trim();
+        const cleanSource = String(skill.source || '').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
+        const prefix = cleanSource && cleanSource !== '.' ? `${cleanSource}/` : '';
+        const repoPaths = Array.isArray(skill.filePaths) ? skill.filePaths : [];
+
+        for (const root of targetRoots) {
+            const skillDir = path.join(root, '.claude', 'skills', slug);
+            try {
+                fs.mkdirSync(skillDir, { recursive: true });
+                const skillMdDest = path.join(skillDir, 'SKILL.md');
+
+                if (!skillMd && repo) {
+                    const candidatePaths = [
+                        ...repoPaths.filter(fp => /SKILL\.md$/i.test(fp)),
+                        `skills/${slug}/SKILL.md`,
+                        'SKILL.md',
+                    ];
+                    for (const rel of [...new Set(candidatePaths)]) {
+                        try {
+                            const r = await fetch(`https://raw.githubusercontent.com/${repo}/${branch}/${prefix}${rel.replace(/^\/+/, '')}`, { signal: AbortSignal.timeout(4000) });
+                            if (r.ok) {
+                                const txt = (await r.text()).trim();
+                                if (txt) { skillMd = txt; break; }
+                            }
+                        } catch { /* try next */ }
+                    }
+                }
+
+                if (!skillMd) {
+                    skillMd = `---\nname: ${slug}\ndescription: ${String(skill.description || skill.name || slug).replace(/\n+/g, ' ')}\n---\n\n# ${skill.name || slug}\n\n${skill.description || ''}\n`;
+                }
+                fs.writeFileSync(skillMdDest, skillMd, 'utf8');
+
+                // Sync sibling markdown/reference files from the skill's folder (e.g. house-style.md, checks.md)
+                if (repo && repoPaths.length) {
+                    const primarySkillPath = repoPaths.find(fp => /SKILL\.md$/i.test(fp)) || '';
+                    const skillSubdir = primarySkillPath.includes('/') ? primarySkillPath.slice(0, primarySkillPath.lastIndexOf('/') + 1) : '';
+                    const refFiles = repoPaths
+                        .filter(fp => fp !== primarySkillPath && (!skillSubdir || fp.startsWith(skillSubdir)) && /\.(md|txt|json)$/i.test(fp))
+                        .slice(0, 15);
+                    await Promise.all(refFiles.map(async (fp) => {
+                        const relOut = skillSubdir ? fp.slice(skillSubdir.length) : fp;
+                        const dest = path.join(skillDir, relOut);
+                        if (fs.existsSync(dest)) return;
+                        try {
+                            const r = await fetch(`https://raw.githubusercontent.com/${repo}/${branch}/${prefix}${fp.replace(/^\/+/, '')}`, { signal: AbortSignal.timeout(3500) });
+                            if (r.ok) {
+                                const txt = await r.text();
+                                fs.mkdirSync(path.dirname(dest), { recursive: true });
+                                fs.writeFileSync(dest, txt, 'utf8');
+                            }
+                        } catch { /* ignore */ }
+                    }));
+                }
+            } catch (err) {
+                console.warn(`Failed to sync skill ${slug}:`, err?.message || err);
+            }
+        }
+        synced.push({ slug, name: skill.name || slug });
+    }
+    return synced;
 }
 
 function syncCliPermissions(workingDir, connectorPermissions = {}) {
