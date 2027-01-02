@@ -4,11 +4,18 @@ import { PROVIDERS, providerInfo, keyProviders } from '../lib/llm/providers';
 import { validChatImport } from '../lib/chat-ui';
 import { BRIDGE_HTTP } from '../lib/plugins';
 
-const makeChat = (initial = {}) => ({
-    id: crypto.randomUUID(), title: 'New chat', artifacts: [], createdAt: Date.now(),
-    ...initial,
-    messages: (initial.messages || []).map(message => ({ ...message, id: crypto.randomUUID(), timestamp: Date.now() }))
-});
+const makeChat = (initial = {}) => {
+    const id = initial.id || crypto.randomUUID();
+    return {
+        id,
+        workspaceId: initial.workspaceId || id,
+        title: 'New chat',
+        artifacts: [],
+        createdAt: Date.now(),
+        ...initial,
+        messages: (initial.messages || []).map(message => ({ ...message, id: crypto.randomUUID(), timestamp: Date.now() }))
+    };
+};
 
 const modelService = new ModelService();
 const ChatContext = createContext();
@@ -33,6 +40,12 @@ export function ChatProvider({ children }) {
     const [isIncognitoMode, setIsIncognitoMode] = useState(false);
     const [privateChat, setPrivateChat] = useState(() => makeChat());
     const [persistenceError, setPersistenceError] = useState('');
+    const [preservedWorkspaces, setPreservedWorkspaces] = useState(() => {
+        try {
+            const raw = JSON.parse(localStorage.getItem('iecodez_artifact_workspaces_v1') || '[]');
+            return Array.isArray(raw) ? raw : [];
+        } catch { return []; }
+    });
     const currentChat = isIncognitoMode ? privateChat : chats.find(chat => chat.id === currentChatId) || chats[0];
     const messages = currentChat.messages;
     const artifacts = currentChat.artifacts;
@@ -96,6 +109,14 @@ export function ChatProvider({ children }) {
                         setCurrentChatId(prev => prev && chats.some(c => c.id === prev && c.messages?.length > 0) ? prev : res.state.currentChatId);
                     }
                 }
+                if (Array.isArray(res.state.preservedWorkspaces)) {
+                    setPreservedWorkspaces(prev => {
+                        const map = new Map();
+                        for (const w of prev) if (w?.workspaceId) map.set(w.workspaceId, w);
+                        for (const w of res.state.preservedWorkspaces) if (w?.workspaceId) map.set(w.workspaceId, w);
+                        return [...map.values()];
+                    });
+                }
             })
             .catch(() => {})
             .finally(() => { dbHydratedRef.current = true; });
@@ -107,6 +128,7 @@ export function ChatProvider({ children }) {
         try {
             localStorage.setItem('chat_history', JSON.stringify(chats));
             localStorage.setItem('current_chat_id', currentChatId);
+            localStorage.setItem('iecodez_artifact_workspaces_v1', JSON.stringify(preservedWorkspaces));
             setPersistenceError('');
         } catch {
             setPersistenceError('Browser storage is full or unavailable. Export your chats before closing this page.');
@@ -116,11 +138,11 @@ export function ChatProvider({ children }) {
             fetch(`${BRIDGE_HTTP}/api/db/state`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ state: { chats, currentChatId } }),
+                body: JSON.stringify({ state: { chats, currentChatId, preservedWorkspaces } }),
             }).catch(() => {});
         }, 800);
         return () => clearTimeout(timer);
-    }, [chats, currentChatId, isIncognitoMode]);
+    }, [chats, currentChatId, preservedWorkspaces, isIncognitoMode]);
 
     const createNewChat = useCallback((initial = {}) => {
         const newChat = makeChat(initial);
@@ -138,8 +160,18 @@ export function ChatProvider({ children }) {
         setCurrentArtifactId(null);
         setIsArtifactOpen(false);
     }, []);
-    const deleteChat = useCallback(chatId => {
+    const deleteChat = useCallback((chatId, { keepArtifacts = false } = {}) => {
         if (isIncognitoMode && privateChat.id === chatId) { setPrivateChat(makeChat()); return; }
+        const target = chats.find(chat => chat.id === chatId);
+        const wsId = target?.workspaceId || target?.id || chatId;
+        if (keepArtifacts && target) {
+            setPreservedWorkspaces(prev => {
+                const rest = prev.filter(w => w.workspaceId !== wsId);
+                return [{ id: wsId, workspaceId: wsId, title: target.title || 'Saved Project', createdAt: target.createdAt || Date.now(), updatedAt: Date.now() }, ...rest];
+            });
+        } else if (wsId) {
+            fetch(`${BRIDGE_HTTP}/api/workspace?workspaceId=${encodeURIComponent(wsId)}`, { method: 'DELETE' }).catch(() => {});
+        }
         const remaining = chats.filter(chat => chat.id !== chatId);
         const next = remaining.length ? remaining : [makeChat()];
         setChats(next);
@@ -149,6 +181,26 @@ export function ChatProvider({ children }) {
             setIsArtifactOpen(false);
         }
     }, [chats, currentChatId, isIncognitoMode, privateChat.id]);
+
+    const deletePreservedWorkspace = useCallback((wsId) => {
+        setPreservedWorkspaces(prev => prev.filter(w => w.workspaceId !== wsId));
+        if (wsId) {
+            fetch(`${BRIDGE_HTTP}/api/workspace?workspaceId=${encodeURIComponent(wsId)}`, { method: 'DELETE' }).catch(() => {});
+        }
+    }, []);
+
+    const createChatFromWorkspace = useCallback((workspace) => {
+        if (!workspace?.workspaceId) return;
+        const nextChat = makeChat({
+            workspaceId: workspace.workspaceId,
+            title: `${workspace.title || 'Project'} (continued)`,
+        });
+        setIsIncognitoMode(false);
+        setChats(prev => [nextChat, ...prev]);
+        setCurrentChatId(nextChat.id);
+        setCurrentArtifactId(null);
+        setIsArtifactOpen(false);
+    }, []);
     const renameChat = useCallback((chatId, title) => {
         const trimmed = title.trim().slice(0, 120);
         if (!trimmed) return;
@@ -439,6 +491,9 @@ export function ChatProvider({ children }) {
             createNewChat,
             switchToChat,
             deleteChat,
+            preservedWorkspaces,
+            deletePreservedWorkspace,
+            createChatFromWorkspace,
             renameChat,
             importChats,
             deleteAllChats,

@@ -68,7 +68,7 @@ export function Sidebar({ open, onToggle, view, onNavigate, onNewChat, onCancelG
             </form>
         </Dialog>
         <Dialog open={!!deleting} onClose={() => setDeleting(null)} title="Delete chat?" className="small-dialog">
-            <div className="dialog-content"><p>“{deleting?.title}” will be removed from this browser. This cannot be undone.</p><div className="dialog-actions"><button className="secondary-button" onClick={() => setDeleting(null)}>Cancel</button><button className="danger-button" onClick={() => { if (deleting.id === currentChatId) onCancelGeneration(); deleteChat(deleting.id); setDeleting(null); }}>Delete chat</button></div></div>
+            <div className="dialog-content"><p>“{deleting?.title}” will be removed from your chat list. {localStorage.getItem('artifacts_enabled') !== 'false' ? 'Create artifacts is ON, so its project folder and generated files will remain saved in Artifacts.' : 'Create artifacts is OFF, so its project folder and files will also be removed.'}</p><div className="dialog-actions"><button className="secondary-button" onClick={() => setDeleting(null)}>Cancel</button><button className="danger-button" onClick={() => { if (deleting.id === currentChatId) onCancelGeneration(); deleteChat(deleting.id, { keepArtifacts: localStorage.getItem('artifacts_enabled') !== 'false' }); setDeleting(null); }}>Delete chat</button></div></div>
         </Dialog>
     </>;
 }

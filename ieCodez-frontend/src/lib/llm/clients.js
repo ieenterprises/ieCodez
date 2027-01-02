@@ -1115,7 +1115,9 @@ export class OpenClaudeClient extends BaseClient {
         const artifactHint = options.artifactsEnabled
             ? '\n\n[Artifacts rule: For any visual diagram, organogram, chart, app, or UI, output ONE complete fenced ```html, ```svg, or ```mermaid code block so it renders live in the Artifact preview pane. Never tell the user to paste code into an external editor.]'
             : '';
-        const previewInstruction = `\n\n[Preview rule: Whenever you create or update a previewable website, game, or video in the workspace, always include a clickable markdown hyperlink using ${BRIDGE_HTTP}/preview/<relative-path> (or the running http://localhost:<port> URL), e.g. [Open Preview](${BRIDGE_HTTP}/preview/index.html). Never tell the user to double-click a file.]`;
+        const previewBase = options.workspaceId ? `${BRIDGE_HTTP}/preview/projects/${options.workspaceId}/<relative-path>` : `${BRIDGE_HTTP}/preview/<relative-path>`;
+        const previewExample = options.workspaceId ? `${BRIDGE_HTTP}/preview/projects/${options.workspaceId}/index.html` : `${BRIDGE_HTTP}/preview/index.html`;
+        const previewInstruction = `\n\n[Preview rule: Whenever you create or update a previewable website, game, or video in the workspace, always include a clickable markdown hyperlink using ${previewBase} (or the running http://localhost:<port> URL), e.g. [Open Preview](${previewExample}). Never tell the user to double-click a file.]`;
         const messageWithPreviewHint = `${promptText}${invokedSection}${skillsSection}${mcpHint}${artifactHint}${previewInstruction}`;
 
         const sessionId = options.sessionId || 'openclaude-web-default';
@@ -1169,6 +1171,7 @@ export class OpenClaudeClient extends BaseClient {
                     connectorPermissions: options.connectorPermissions || {},
                     installedSkills: getActiveSkillsPayload(),
                     disabledEngines: loadDisabledEngines(),
+                    workspaceId: options.workspaceId || '',
                     sessionId,
                 }));
             });

@@ -20,6 +20,7 @@ const BRIDGE_HOST = process.env.BRIDGE_HOST || (process.env.PORT ? '0.0.0.0' : '
 const PUBLIC_URL = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || `http://${BRIDGE_HOST === '0.0.0.0' ? '127.0.0.1' : BRIDGE_HOST}:${BRIDGE_PORT}`).replace(/\/+$/, '');
 const FRONTEND_DIST = path.resolve(ROOT_DIR, 'ieCodez-frontend', 'dist');
 const DB_PATH = process.env.DB_PATH || (process.platform === 'win32' ? path.join(ROOT_DIR, 'data', 'iecodez-db.json') : '/data/iecodez-db.json');
+const PROJECTS_ROOT = process.env.PROJECTS_DIR || (process.platform === 'win32' ? path.join(ROOT_DIR, 'data', 'projects') : '/data/projects');
 const GRPC_HOST = process.env.GRPC_HOST || '127.0.0.1';
 const GRPC_PORT = Number(process.env.GRPC_PORT || 50051);
 const GRPC_TARGET = process.env.GRPC_TARGET || `${GRPC_HOST}:${GRPC_PORT}`;
@@ -936,6 +937,47 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    if (reqUrl.pathname === '/api/workspace-files' && req.method === 'GET') {
+        const wsId = String(reqUrl.searchParams.get('workspaceId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!wsId) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, workspaceId: '', files: [] }));
+            return;
+        }
+        const wsDir = path.join(PROJECTS_ROOT, wsId);
+        const files = [];
+        const walkWs = (dir, depth = 0) => {
+            if (depth > 4 || files.length >= 120 || !fs.existsSync(dir)) return;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (files.length >= 120) break;
+                if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.claude') continue;
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walkWs(full, depth + 1);
+                else if (entry.isFile()) {
+                    const rel = path.relative(wsDir, full).replace(/\\/g, '/');
+                    files.push({ name: entry.name, relPath: `projects/${wsId}/${rel}` });
+                }
+            }
+        };
+        try { walkWs(wsDir, 0); } catch { /* ignore */ }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, workspaceId: wsId, files }));
+        return;
+    }
+
+    if (reqUrl.pathname === '/api/workspace' && req.method === 'DELETE') {
+        const wsId = String(reqUrl.searchParams.get('workspaceId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (wsId) {
+            const wsDir = path.resolve(PROJECTS_ROOT, wsId);
+            if (wsDir.startsWith(path.resolve(PROJECTS_ROOT)) && fs.existsSync(wsDir)) {
+                try { fs.rmSync(wsDir, { recursive: true, force: true }); } catch { /* ignore */ }
+            }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+    }
+
     if (reqUrl.pathname === '/api/mcp/test' && req.method === 'POST') {
         handleMcpTest(req, res).catch(err => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1226,15 +1268,18 @@ function resolvePreviewTarget(relPath) {
     };
 
     const roots = [
+        path.resolve(PROJECTS_ROOT),
         path.resolve(DEFAULT_CWD),
         path.resolve(OPENCLAUDE_DIR),
         path.resolve(ENGINES_ROOT),
         path.resolve(os.tmpdir()),
     ];
 
-    // Support explicit prefixes: engines/... , data/engines/... , tmp/...
+    // Support explicit prefixes: projects/... , data/projects/... , engines/... , data/engines/... , tmp/...
     let subClean = clean;
-    if (/^data\/engines\//i.test(clean)) subClean = clean.slice('data/engines/'.length);
+    if (/^data\/projects\//i.test(clean)) subClean = clean.slice('data/projects/'.length);
+    else if (/^projects\//i.test(clean)) subClean = clean.slice('projects/'.length);
+    else if (/^data\/engines\//i.test(clean)) subClean = clean.slice('data/engines/'.length);
     else if (/^engines\//i.test(clean)) subClean = clean.slice('engines/'.length);
     else if (/^tmp\//i.test(clean)) subClean = clean.slice('tmp/'.length);
 
@@ -1262,6 +1307,17 @@ function resolveProjectRoot(relPath) {
     const resolved = resolvePreviewTarget(clean);
     if (!resolved || resolved === 'forbidden') return null;
     const fileDir = path.dirname(resolved.p);
+    const projectsAbs = path.resolve(PROJECTS_ROOT);
+    if (fileDir.startsWith(projectsAbs)) {
+        const relFromProjects = path.relative(projectsAbs, fileDir).replace(/\\/g, '/');
+        const wsId = relFromProjects.split('/').filter(Boolean)[0];
+        if (wsId) {
+            return {
+                projectDir: path.join(projectsAbs, wsId),
+                basePrefix: `projects/${wsId}`,
+            };
+        }
+    }
     const inCli = fileDir.startsWith(path.resolve(OPENCLAUDE_DIR));
     const baseRoot = inCli ? path.resolve(OPENCLAUDE_DIR) : path.resolve(DEFAULT_CWD);
     const relFromBase = path.relative(baseRoot, fileDir).replace(/\\/g, '/');
@@ -1494,7 +1550,16 @@ wss.on('connection', (ws) => {
                     });
                 }
 
-                const effectiveCwd = String(data.workingDirectory || DEFAULT_CWD);
+                const workspaceId = String(data.workspaceId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+                let effectiveCwd = String(data.workingDirectory || '').trim();
+                if (!effectiveCwd) {
+                    if (workspaceId) {
+                        effectiveCwd = path.join(PROJECTS_ROOT, workspaceId);
+                        fs.mkdirSync(effectiveCwd, { recursive: true });
+                    } else {
+                        effectiveCwd = DEFAULT_CWD;
+                    }
+                }
                 if (Array.isArray(data.mcpServers)) {
                     syncCliMcpConfig(effectiveCwd, data.mcpServers);
                 }
@@ -1509,7 +1574,7 @@ wss.on('connection', (ws) => {
                 const skillsPathHint = syncedSkillDirs.length
                     ? `\n\n[Installed Skills synced to disk: ${syncedSkillDirs.map(s => `${s.slug} -> .claude/skills/${s.slug}/SKILL.md`).join(', ')}. Use Read or Skill tool to read their SKILL.md and reference files before writing code.]`
                     : '';
-                const enginesHint = getReadyEnginesPromptHint(data.disabledEngines);
+                const enginesHint = getReadyEnginesPromptHint(data.disabledEngines, workspaceId);
                 const request = {
                     message: `${String(data.message || '')}${skillsPathHint}${enginesHint}`,
                     working_directory: effectiveCwd,
@@ -2184,16 +2249,17 @@ function getCachedEnginesList(force = false) {
     return engines;
 }
 
-function getReadyEnginesPromptHint(disabledEngines = []) {
+function getReadyEnginesPromptHint(disabledEngines = [], workspaceId = '') {
     const disabledSet = new Set(Array.isArray(disabledEngines) ? disabledEngines.map(String) : []);
     const readyAll = getCachedEnginesList(false).filter(e => e.status === 'ready');
     if (!readyAll.length) return '';
     const enabled = readyAll.filter(e => !disabledSet.has(e.id));
     const suspended = readyAll.filter(e => disabledSet.has(e.id));
+    const previewBase = workspaceId ? `${PUBLIC_URL}/preview/projects/${workspaceId}/<file>` : `${PUBLIC_URL}/preview/<file>`;
     const parts = [];
     if (enabled.length) {
         const summary = enabled.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
-        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (all engines inherit the active ieCodez AI model via OPENAI_* and ANTHROPIC_* env vars; use "ie-image --prompt \\"...\\" --out scene1.png" to generate AI illustrations via Qwen-Image-3.0-Pro; use "ie-video --prompt \\"...\\" --image scene1.png --out clip1.mp4 --aspect 16:9 --duration 5" to animate scenes into video clips via PrunaAI p-video; for Blender on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps; never run "tail -f" on background logs — use "tail -n 20" or "sleep"; link any created files via ${PUBLIC_URL}/preview/<file> or ${PUBLIC_URL}/preview/engines/<subpath>).`);
+        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (all engines inherit the active ieCodez AI model via OPENAI_* and ANTHROPIC_* env vars; use "ie-image --prompt \\"...\\" --out scene1.png" to generate AI illustrations via Qwen-Image-3.0-Pro; use "ie-video --prompt \\"...\\" --image scene1.png --out clip1.mp4 --aspect 16:9 --duration 5" to animate scenes into video clips via PrunaAI p-video; for Blender on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps; never run "tail -f" on background logs — use "tail -n 20" or "sleep"; link any created files via ${previewBase}).`);
     } else {
         parts.push('Available Execution Engines on Host: NONE (all installed engines are currently toggled OFF / suspended by the user). Do NOT invoke any execution engine CLIs.');
     }

@@ -8,7 +8,7 @@ import { providerInfo, providerName } from "../lib/llm/providers";
 import { loadMcpServers, collectMcpTools } from "../lib/mcp";
 import { getActivePluginInstructions, loadConnectorPermissions, classifyConnectorTool, BRIDGE_HTTP } from "../lib/plugins";
 function ChatMode() {
-    const { messages, addMessage, updateCurrentChat, currentChatId, isLoading, setIsLoading, apiKeys, serverIecloudbaseConfigured, customBaseUrl, selectedProvider, selectedModel, agentMode, coworkMode, coworkFolder, availableModels, addArtifact, setCurrentArtifactId, createNewChat, setIsArtifactOpen, supportsImages, userName, customSystemPrompt } = useChat();
+    const { messages, addMessage, updateCurrentChat, currentChat, currentChatId, isLoading, setIsLoading, apiKeys, serverIecloudbaseConfigured, customBaseUrl, selectedProvider, selectedModel, agentMode, coworkMode, coworkFolder, availableModels, addArtifact, setCurrentArtifactId, createNewChat, setIsArtifactOpen, supportsImages, userName, customSystemPrompt } = useChat();
     const [input, setInput] = useState('');
 
     const [isSearchEnabled, setIsSearchEnabled] = useState(false);
@@ -476,6 +476,7 @@ For ordinary questions, explanations, or short code snippets, answer normally in
                     invokedSkillSection,
                     artifactsEnabled: isArtifactsEnabled,
                     sessionId: currentChatId,
+                    workspaceId: currentChat?.workspaceId || currentChatId,
                     provider: selectedProvider,
                     apiKey: apiKeys[selectedProvider],
                     baseUrl: resolvedBaseUrl,

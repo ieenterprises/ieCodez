@@ -11,18 +11,22 @@ import { ThinkingDisplay } from './ThinkingDisplay';
 import { downloadText } from '../lib/chat-ui';
 import { BRIDGE_HTTP } from '../lib/plugins';
 
-function toPreviewRelPath(rawPath) {
+function toPreviewRelPath(rawPath, workspaceId = '') {
     let p = String(rawPath || '').trim().replace(/^['"]|['"]$/g, '');
     if (!p) return '';
-    p = p.replace(/^\/app\/ieCodez\//i, '').replace(/^\/app\//i, '').replace(/^\/data\/engines\//i, 'engines/').replace(/^\/tmp\//i, 'tmp/');
+    p = p.replace(/^\/data\/projects\//i, 'projects/').replace(/^\/app\/ieCodez\//i, '').replace(/^\/app\//i, '').replace(/^\/data\/engines\//i, 'engines/').replace(/^\/tmp\//i, 'tmp/');
     p = p.replace(/^[a-zA-Z]:[\\/][^\\/]+[\\/][^\\/]+[\\/]/, '');
-    return p.replace(/^\/+/, '');
+    p = p.replace(/^\/+/, '');
+    if (workspaceId && p && !/^(projects|engines|tmp)\//i.test(p)) {
+        return `projects/${workspaceId}/${p}`;
+    }
+    return p;
 }
 
-function extractCreatedFiles(toolEvents = []) {
+function extractCreatedFiles(toolEvents = [], workspaceId = '') {
     const seen = new Map();
     const addFile = (raw) => {
-        const rel = toPreviewRelPath(raw);
+        const rel = toPreviewRelPath(raw, workspaceId);
         if (!rel || rel.startsWith('.claude/') || rel.includes('..') || rel.length > 220) return;
         const name = rel.split('/').pop() || rel;
         if (!name || !name.includes('.')) return;
@@ -117,8 +121,8 @@ export function ChatMessage({ message, onEdit, onRetry, onOpenPlugin, streaming 
     const [expandedToolIds, setExpandedToolIds] = useState({});
     const [expandedRawToolIds, setExpandedRawToolIds] = useState({});
     const toolEvents = Array.isArray(message.metadata?.toolEvents) ? message.metadata.toolEvents : [];
-    const createdFiles = !isUser ? extractCreatedFiles(toolEvents) : [];
-    const { setCurrentArtifactId, setIsArtifactOpen, openSkillInSidePanel, openInSidePanel } = useChat();
+    const { currentChat, setCurrentArtifactId, setIsArtifactOpen, openSkillInSidePanel, openInSidePanel } = useChat();
+    const createdFiles = !isUser ? extractCreatedFiles(toolEvents, currentChat?.workspaceId || currentChat?.id || '') : [];
     const userSkills = message.metadata?.skills || [];
     const usedSkills = message.metadata?.usedSkills || [];
     const segments = [];

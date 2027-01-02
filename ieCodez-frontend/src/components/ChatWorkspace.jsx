@@ -34,7 +34,7 @@ const coworkTasks = [
 ];
 
 export function ChatWorkspace(props) {
-    const { messages, chats, currentChat, currentChatId, userName, setCustomSystemPrompt, createNewChat, switchToChat, deleteChat, renameChat, artifacts, isArtifactOpen, setIsArtifactOpen, currentArtifactId, setCurrentArtifactId, getArtifact, sidePanelOpen, setSidePanelOpen, previewRequest, skillFileRequest, isIncognitoMode, toggleIncognitoMode, persistenceError, coworkMode, coworkFolder } = useChat();
+    const { messages, chats, currentChat, currentChatId, userName, setCustomSystemPrompt, createNewChat, switchToChat, deleteChat, preservedWorkspaces, deletePreservedWorkspace, createChatFromWorkspace, renameChat, artifacts, isArtifactOpen, setIsArtifactOpen, currentArtifactId, setCurrentArtifactId, getArtifact, sidePanelOpen, setSidePanelOpen, previewRequest, skillFileRequest, isIncognitoMode, toggleIncognitoMode, persistenceError, coworkMode, coworkFolder } = useChat();
     const [view, setView] = useState('chat');
     const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia('(max-width: 767px)').matches && localStorage.getItem('sidebar_open') !== 'false');
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -178,7 +178,34 @@ export function ChatWorkspace(props) {
                 </>}
             </>}
             {view === 'history' && <div className="library-scroller"><section className="chat-library"><header><h1>Your chats</h1><button className="secondary-button" onClick={newChat}><SquarePen size={16} />New chat</button></header><label className="library-search"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search your chats" aria-label="Search your chats" /></label><div className="chat-library-list">{filteredChats.map(chat => <button key={chat.id} onClick={() => selectChat(chat.id)}><MessageSquare size={19} /><span><strong>{chat.title}</strong><small>{chat.messages.length} messages · {new Date(chat.updatedAt || chat.createdAt || Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></span></button>)}{!filteredChats.length && <div className="library-empty"><MessageSquare size={28} /><h2>{query ? 'No matching conversations' : 'A fresh start'}</h2><p>{query ? 'Try another word or phrase.' : 'Your conversations will appear here after you send a message.'}</p></div>}</div></section></div>}
-            {view === 'artifacts' && <div className="library-scroller"><section className="chat-library"><header><h1>Artifacts</h1></header><p className="library-description">Things you’ve created in your conversations.</p><div className="artifact-grid">{allArtifacts.map(artifact => <button className="artifact-card" key={`${artifact.chatId}-${artifact.id}`} onClick={() => { props.onStop(); if (!isIncognitoMode) switchToChat(artifact.chatId); setCurrentArtifactId(artifact.id); setIsArtifactOpen(true); }}><span className="artifact-icon"><Shapes size={24} /></span><span><strong>{artifact.title}</strong><small>{artifact.type}</small></span></button>)}</div>{!allArtifacts.length && <div className="library-empty"><Shapes size={32} /><h2>A space for your ideas</h2><p>Generated documents, code, and interactive previews will appear here.</p><button className="secondary-button" onClick={newChat}>Start a conversation</button></div>}</section></div>}
+            {view === 'artifacts' && <div className="library-scroller"><section className="chat-library"><header><h1>Artifacts</h1></header><p className="library-description">Things you’ve created in your conversations — including preserved project folders from deleted chats.</p>
+                {preservedWorkspaces.length > 0 && (
+                    <div style={{ marginBottom: 24 }}>
+                        <h2 style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>Saved Project Folders</h2>
+                        <div className="artifact-grid">
+                            {preservedWorkspaces.map(ws => (
+                                <div className="artifact-card" key={ws.workspaceId} style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 10, cursor: 'default' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                        <span className="artifact-icon"><Folder size={22} /></span>
+                                        <span style={{ flex: 1, minWidth: 0 }}>
+                                            <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ws.title || 'Saved Project'}</strong>
+                                            <small>Folder: projects/{ws.workspaceId.slice(0, 8)}…</small>
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        <button type="button" className="primary-button" style={{ flex: 1, minHeight: 30, padding: '5px 10px', fontSize: 12 }} onClick={() => { props.onStop(); createChatFromWorkspace(ws); clearDraft(); setView('chat'); }}>
+                                            Continue in new chat
+                                        </button>
+                                        <button type="button" className="secondary-button" style={{ minHeight: 30, padding: '5px 10px', fontSize: 12 }} onClick={() => deletePreservedWorkspace(ws.workspaceId)} aria-label={`Delete ${ws.title}`}>
+                                            <Trash2 size={14} />
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+                <div className="artifact-grid">{allArtifacts.map(artifact => <button className="artifact-card" key={`${artifact.chatId}-${artifact.id}`} onClick={() => { props.onStop(); if (!isIncognitoMode) switchToChat(artifact.chatId); setCurrentArtifactId(artifact.id); setIsArtifactOpen(true); }}><span className="artifact-icon"><Shapes size={24} /></span><span><strong>{artifact.title}</strong><small>{artifact.type}</small></span></button>)}</div>{!allArtifacts.length && !preservedWorkspaces.length && <div className="library-empty"><Shapes size={32} /><h2>A space for your ideas</h2><p>Generated documents, code, and interactive previews will appear here.</p><button className="secondary-button" onClick={newChat}>Start a conversation</button></div>}</section></div>}
             {view === 'plugins' && (
                 <PluginsView
                     initialPluginId={requestedPluginId}
@@ -215,6 +242,6 @@ export function ChatWorkspace(props) {
         <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} onExample={example} onNavigate={navigate} onDataChange={() => { props.onStop(); clearDraft(); setView('chat'); follow.current = true; }} />
         <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} title="Search chats" className="search-dialog"><div className="search-dialog-content"><label className="library-search"><Search size={19} /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by title or message" aria-label="Search conversations" /></label><div className="search-results">{filteredChats.map(chat => <button key={chat.id} onClick={() => selectChat(chat.id)}><MessageSquare size={18} /><span>{chat.title}<small>{chat.messages.find(message => message.content.toLowerCase().includes(query.toLowerCase()))?.content.slice(0, 100)}</small></span></button>)}{!filteredChats.length && <p className="menu-note">{query ? 'No conversations found.' : 'No saved conversations yet.'}</p>}</div></div></Dialog>
         <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename chat" className="small-dialog"><form className="dialog-content" onSubmit={event => { event.preventDefault(); renameChat(currentChatId, newTitle); setRenaming(false); }}><label className="field-label" htmlFor="conversation-name">Chat name</label><input autoFocus id="conversation-name" value={newTitle} onChange={event => setNewTitle(event.target.value)} maxLength={120} /><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setRenaming(false)}>Cancel</button><button className="primary-button" disabled={!newTitle.trim()}>Save</button></div></form></Dialog>
-        <Dialog open={deleting} onClose={() => setDeleting(false)} title="Delete chat?" className="small-dialog"><div className="dialog-content"><p>This removes “{currentChat.title}” from this browser. It cannot be undone.</p><div className="dialog-actions"><button className="secondary-button" onClick={() => setDeleting(false)}>Cancel</button><button className="danger-button" onClick={() => { props.onStop(); deleteChat(currentChatId); setDeleting(false); }}>Delete chat</button></div></div></Dialog>
+        <Dialog open={deleting} onClose={() => setDeleting(false)} title="Delete chat?" className="small-dialog"><div className="dialog-content"><p>This removes “{currentChat.title}” from your chat list. {props.isArtifactsEnabled ? 'Create artifacts is ON, so its project folder and generated files will remain saved in Artifacts.' : 'Create artifacts is OFF, so its project folder and files will also be removed.'}</p><div className="dialog-actions"><button className="secondary-button" onClick={() => setDeleting(false)}>Cancel</button><button className="danger-button" onClick={() => { props.onStop(); deleteChat(currentChatId, { keepArtifacts: props.isArtifactsEnabled }); setDeleting(false); }}>Delete chat</button></div></div></Dialog>
     </div>;
 }
