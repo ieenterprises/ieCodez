@@ -701,6 +701,7 @@ const server = http.createServer((req, res) => {
                 } else if (Array.isArray(m.content)) {
                     const toolResults = m.content.filter(p => p.type === 'tool_result');
                     const toolUses = m.content.filter(p => p.type === 'tool_use');
+                    const images = m.content.filter(p => p.type === 'image');
                     const textParts = m.content.filter(p => p.type === 'text').map(p => p.text || '').join('\n');
                     if (m.role === 'assistant' && toolUses.length) {
                         oaiMessages.push({
@@ -717,7 +718,27 @@ const server = http.createServer((req, res) => {
                             const out = typeof tr.content === 'string' ? tr.content : JSON.stringify(tr.content || '');
                             oaiMessages.push({ role: 'tool', tool_call_id: tr.tool_use_id, content: out });
                         }
-                        if (textParts.trim()) oaiMessages.push({ role: m.role, content: textParts });
+                        if (textParts.trim() || images.length) {
+                            const parts = [];
+                            if (textParts.trim()) parts.push({ type: 'text', text: textParts });
+                            for (const img of images) {
+                                const url = img.source?.type === 'base64'
+                                    ? `data:${img.source.media_type || 'image/png'};base64,${img.source.data || ''}`
+                                    : (img.source?.url || '');
+                                if (url) parts.push({ type: 'image_url', image_url: { url } });
+                            }
+                            oaiMessages.push({ role: m.role, content: parts.length ? parts : textParts });
+                        }
+                    } else if (images.length) {
+                        const parts = [];
+                        if (textParts.trim()) parts.push({ type: 'text', text: textParts });
+                        for (const img of images) {
+                            const url = img.source?.type === 'base64'
+                                ? `data:${img.source.media_type || 'image/png'};base64,${img.source.data || ''}`
+                                : (img.source?.url || '');
+                            if (url) parts.push({ type: 'image_url', image_url: { url } });
+                        }
+                        oaiMessages.push({ role: m.role, content: parts });
                     } else {
                         oaiMessages.push({ role: m.role, content: textParts || '' });
                     }
