@@ -42,7 +42,7 @@ export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavi
     const [installingEngineId, setInstallingEngineId] = useState(null);
     const [customEngineName, setCustomEngineName] = useState('');
     const [customEngineCmd, setCustomEngineCmd] = useState('');
-    const [customEngineMethod, setCustomEngineMethod] = useState('pip');
+    const [customEngineMethod, setCustomEngineMethod] = useState('auto');
     const [customEngineCat, setCustomEngineCat] = useState('Video & Audio');
     const [customEnginePkg, setCustomEnginePkg] = useState('');
     const importRef = useRef(null);
@@ -276,11 +276,16 @@ export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavi
                                         <div className="settings-field">
                                             <label htmlFor="eng-method">Install Method</label>
                                             <select id="eng-method" value={customEngineMethod} onChange={e => setCustomEngineMethod(e.target.value)}>
-                                                <option value="pip">pip</option>
-                                                <option value="uv">uv</option>
+                                                <option value="auto">Auto-detect (Git / URL / PyPI / npm / apt)</option>
+                                                <option value="git">Git Repository (clone &amp; setup)</option>
+                                                <option value="url">Direct URL (.zip / .tar / .deb / binary)</option>
+                                                <option value="shell">Custom Shell Command</option>
+                                                <option value="pip">pip (Python)</option>
+                                                <option value="uv">uv (Python tool)</option>
                                                 <option value="npm">npm</option>
-                                                <option value="winget">winget</option>
-                                                <option value="apt">apt</option>
+                                                <option value="pnpm">pnpm</option>
+                                                <option value="apt">apt (Debian/Ubuntu)</option>
+                                                <option value="winget">winget (Windows)</option>
                                             </select>
                                         </div>
                                         <div className="settings-field">
@@ -291,8 +296,8 @@ export function SettingsModal({ isOpen, onClose, onExample, onDataChange, onNavi
                                         </div>
                                     </div>
                                     <div className="settings-field">
-                                        <label htmlFor="eng-pkg">Package Name or URL</label>
-                                        <input id="eng-pkg" value={customEnginePkg} onChange={e => setCustomEnginePkg(e.target.value)} placeholder="e.g. yt-dlp or https://..." required />
+                                        <label htmlFor="eng-pkg">Package Name, Git URL, Archive URL, or Command</label>
+                                        <input id="eng-pkg" value={customEnginePkg} onChange={e => setCustomEnginePkg(e.target.value)} placeholder="e.g. git@github.com:ersinkoc/AI-Video-Factory.git, yt-dlp, or https://..." required />
                                     </div>
                                     <button type="submit" className="primary-button" disabled={!!installingEngineId}>
                                         {installingEngineId ? 'Installing…' : 'Install Engine'}

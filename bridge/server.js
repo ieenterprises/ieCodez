@@ -1629,6 +1629,7 @@ function getExtraEnginePathDirs() {
         dirs.push(path.join(ENGINES_ROOT, 'bin'));
         dirs.push(path.join(ENGINES_ROOT, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin'));
         dirs.push(path.join(ENGINES_ROOT, 'npm-global', 'bin'));
+        dirs.push(path.join(ENGINES_ROOT, 'pnpm-global'));
         try {
             for (const entry of fs.readdirSync(ENGINES_ROOT, { withFileTypes: true })) {
                 if (entry.isDirectory()) {
@@ -1759,7 +1760,7 @@ function getReadyEnginesPromptHint(disabledEngines = []) {
     const parts = [];
     if (enabled.length) {
         const summary = enabled.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
-        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py to build 3D geometry, PBR shader materials, .glb exports, and .png renders, then provide a ${PUBLIC_URL}/preview/<file> link).`);
+        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (e.g. for Blender, write a bpy Python script and run: blender --background --python script.py; on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps so it renders quickly without timing out, and never run "tail -f" on background logs — use "tail -n 20" or "sleep" instead; provide a ${PUBLIC_URL}/preview/<file> link).`);
     } else {
         parts.push('Available Execution Engines on Host: NONE (all installed engines are currently toggled OFF / suspended by the user). Do NOT invoke any execution engine CLIs.');
     }
@@ -1787,36 +1788,74 @@ async function handleInstallEngine(req, res) {
     const id = String(body.id || body.name || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || `engine-${Date.now()}`;
     const name = String(body.name || id).trim();
     const command = String(body.command || id).trim();
-    const method = String(body.method || body.installMethod || 'pip').toLowerCase();
+    const methodRaw = String(body.method || body.installMethod || 'auto').toLowerCase();
     const category = String(body.category || 'Runtime & Web').trim();
     const pkg = String(body.packageOrUrl || command).trim();
-    if (!pkg) throw new Error('Package Name or URL is required');
+    if (!pkg) throw new Error('Package Name, Git URL, Archive URL, or Command is required');
 
     fs.mkdirSync(ENGINES_ROOT, { recursive: true });
+    fs.mkdirSync(path.join(ENGINES_ROOT, 'bin'), { recursive: true });
+
+    const normalizeGitCloneUrl = (input) => {
+        const s = String(input || '').trim();
+        const ssh = s.match(/^(?:ssh:\/\/)?git@github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/i);
+        if (ssh) return `https://github.com/${ssh[1]}.git`;
+        if (/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(s)) return `https://github.com/${s}.git`;
+        if (/^https?:\/\/github\.com\/[^/]+\/[^/]+$/i.test(s)) return `${s.replace(/\/+$/, '')}.git`;
+        return s;
+    };
+
+    let method = methodRaw;
+    if (method === 'auto') {
+        if (/^(?:git@|ssh:\/\/|https?:\/\/.*\.git$|https?:\/\/github\.com\/[^/]+\/[^/]+(?:\/)?$|^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$)/i.test(pkg)) {
+            method = 'git';
+        } else if (/^https?:\/\//i.test(pkg)) {
+            method = 'url';
+        } else if (/[;&|$\n]/.test(pkg) || /^(curl|wget|git|npm|pnpm|pip|python|bash|sh|powershell)\s+/i.test(pkg)) {
+            method = 'shell';
+        } else {
+            method = 'auto-pkg';
+        }
+    }
 
     const isDefault = DEFAULT_ENGINES.some(e => e.id === id);
     if (!isDefault) {
         const custom = loadCustomEngines().filter(e => e.id !== id);
-        custom.push({ id, name, category, command, versionArgs: ['--version'], description: `Custom ${category} engine (${pkg})`, installMethod: method, packageOrUrl: pkg, isCustom: true });
+        custom.push({ id, name, category, command, versionArgs: ['--version'], description: `Custom ${category} engine (${pkg})`, installMethod: methodRaw, packageOrUrl: pkg, isCustom: true });
         saveCustomEngines(custom);
     }
 
     let cmd = '';
     let args = [];
+    const venvDir = path.join(ENGINES_ROOT, 'venv');
+    const venvBinDir = path.join(venvDir, process.platform === 'win32' ? 'Scripts' : 'bin');
+    const venvPip = path.join(venvBinDir, process.platform === 'win32' ? 'pip.exe' : 'pip');
+    const pnpmHome = path.join(ENGINES_ROOT, 'pnpm-global');
+    const npmPrefix = path.join(ENGINES_ROOT, 'npm-global');
+    const binDir = path.join(ENGINES_ROOT, 'bin');
+    const engineDir = path.join(ENGINES_ROOT, id);
+
     const installEnv = {
         ...process.env,
-        UV_TOOL_BIN_DIR: path.join(ENGINES_ROOT, 'bin'),
+        UV_TOOL_BIN_DIR: binDir,
         UV_TOOL_DIR: path.join(ENGINES_ROOT, 'uv-tools'),
+        PNPM_HOME: pnpmHome,
+        ENGINES_BIN: binDir,
+        ENGINES_ROOT,
+        PATH: `${[binDir, venvBinDir, path.join(npmPrefix, 'bin'), pnpmHome].join(path.delimiter)}${path.delimiter}${process.env.PATH || ''}`,
     };
-    if (method === 'pip') {
-        const venvDir = path.join(ENGINES_ROOT, 'venv');
-        const venvPip = path.join(venvDir, process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'pip.exe' : 'pip');
-        const pyCmd = process.platform === 'win32' ? 'python' : 'python3';
+
+    const pyCmd = process.platform === 'win32' ? 'python' : 'python3';
+    const ensureVenvPip = () => {
         if (!fs.existsSync(venvPip)) {
             try {
                 execFileSync(pyCmd, ['-m', 'venv', venvDir], { timeout: 60000, stdio: 'pipe' });
-            } catch { /* fall back to --break-system-packages if venv unavailable */ }
+            } catch { /* fallback */ }
         }
+    };
+
+    if (method === 'pip') {
+        ensureVenvPip();
         if (fs.existsSync(venvPip)) {
             cmd = venvPip;
             args = ['install', '--upgrade', pkg];
@@ -1825,17 +1864,89 @@ async function handleInstallEngine(req, res) {
             args = ['-m', 'pip', 'install', '--break-system-packages', '--upgrade', pkg];
         }
     } else if (method === 'uv') {
-        fs.mkdirSync(path.join(ENGINES_ROOT, 'bin'), { recursive: true });
         cmd = 'uv';
         args = ['tool', 'install', pkg];
     } else if (method === 'npm') {
-        const npmPrefix = path.join(ENGINES_ROOT, 'npm-global');
         fs.mkdirSync(npmPrefix, { recursive: true });
         cmd = 'npm';
         args = ['install', '-g', '--prefix', npmPrefix, pkg];
+    } else if (method === 'pnpm') {
+        fs.mkdirSync(pnpmHome, { recursive: true });
+        cmd = 'pnpm';
+        args = ['add', '-g', pkg];
     } else if (method === 'apt') {
         cmd = 'sh';
         args = ['-c', `apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkg.replace(/[^a-zA-Z0-9.+_-]/g, '')}`];
+    } else if (method === 'winget') {
+        cmd = 'winget';
+        args = ['install', '--id', pkg, '-e', '--accept-source-agreements', '--accept-package-agreements'];
+    } else if (method === 'git') {
+        const repoUrl = normalizeGitCloneUrl(pkg);
+        const safeCmd = command.replace(/[^a-zA-Z0-9._-]/g, '');
+        if (process.platform === 'win32') {
+            cmd = 'powershell.exe';
+            args = ['-NoProfile', '-Command', `if (Test-Path '${engineDir}') { git -C '${engineDir}' pull } else { git clone --depth 1 '${repoUrl}' '${engineDir}' }; Set-Location '${engineDir}'; if (Test-Path 'pnpm-lock.yaml') { pnpm install } elseif (Test-Path 'package.json') { npm install } elseif (Test-Path 'requirements.txt') { pip install -r requirements.txt }`];
+        } else {
+            ensureVenvPip();
+            const script = [
+                'set -e',
+                `if [ -d "${engineDir}/.git" ]; then git -C "${engineDir}" pull --ff-only || true; else rm -rf "${engineDir}" && git clone --depth 1 "${repoUrl}" "${engineDir}"; fi`,
+                `cd "${engineDir}"`,
+                'if [ -f "pnpm-lock.yaml" ] || grep -q \'"packageManager":.*"pnpm\' package.json 2>/dev/null; then command -v pnpm >/dev/null 2>&1 || npm install -g pnpm@11; pnpm install; elif [ -f "package.json" ]; then npm install; fi',
+                `if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then "${venvPip}" install -e . || "${venvPip}" install .; elif [ -f "requirements.txt" ]; then "${venvPip}" install -r requirements.txt; fi`,
+                'if [ ! -f "package.json" ] && [ ! -f "pyproject.toml" ] && [ -f "Makefile" ]; then make; fi',
+                `if [ -d "${engineDir}/bin" ]; then for f in "${engineDir}/bin/"*; do [ -f "$f" ] && chmod +x "$f" && ln -sf "$f" "${binDir}/$(basename "$f")"; done; fi`,
+                `if [ -f "package.json" ] && [ -n "${safeCmd}" ] && [ ! -e "${binDir}/${safeCmd}" ]; then printf '#!/bin/sh\\ncd "${engineDir}" && exec pnpm --silent "${safeCmd}" "$@"\\n' > "${binDir}/${safeCmd}" && chmod +x "${binDir}/${safeCmd}"; fi`,
+                `echo "Installed ${name} from ${repoUrl} into ${engineDir}"`,
+            ].join('\n');
+            cmd = 'sh';
+            args = ['-c', script];
+        }
+    } else if (method === 'url') {
+        const safeCmd = command.replace(/[^a-zA-Z0-9._-]/g, '') || id;
+        const script = [
+            'set -e',
+            `TMP_FILE="${ENGINES_ROOT}/${id}.download"`,
+            `rm -rf "${engineDir}" && mkdir -p "${engineDir}"`,
+            `curl -fsSL -L "${pkg}" -o "$TMP_FILE"`,
+            `case "${pkg.toLowerCase()}" in`,
+            `  *.zip) unzip -oq "$TMP_FILE" -d "${engineDir}" ;;`,
+            `  *.tar.gz|*.tgz|*.tar.xz|*.tar.bz2|*.tar) tar -xf "$TMP_FILE" -C "${engineDir}" ;;`,
+            `  *.deb) dpkg -i "$TMP_FILE" || (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -f -y --no-install-recommends) ;;`,
+            `  *) mv "$TMP_FILE" "${binDir}/${safeCmd}" && chmod +x "${binDir}/${safeCmd}" ;;`,
+            'esac',
+            'rm -f "$TMP_FILE"',
+            `FOUND=$(find "${engineDir}" -maxdepth 4 -type f -name "${safeCmd}" | head -n1 || true)`,
+            `if [ -n "$FOUND" ]; then chmod +x "$FOUND" && ln -sf "$FOUND" "${binDir}/${safeCmd}"; fi`,
+            `echo "Installed ${name} from URL"`,
+        ].join('\n');
+        cmd = 'sh';
+        args = ['-c', script];
+    } else if (method === 'shell') {
+        fs.mkdirSync(engineDir, { recursive: true });
+        if (process.platform === 'win32') {
+            cmd = 'powershell.exe';
+            args = ['-NoProfile', '-Command', `Set-Location '${engineDir}'; ${pkg}`];
+        } else {
+            cmd = 'sh';
+            args = ['-c', `mkdir -p "${engineDir}" && cd "${engineDir}" && ${pkg}`];
+        }
+    } else if (method === 'auto-pkg') {
+        if (process.platform === 'win32') {
+            cmd = 'powershell.exe';
+            args = ['-NoProfile', '-Command', `if ('${pkg}' -match '\\.') { winget install --id '${pkg}' -e --accept-source-agreements --accept-package-agreements } else { pip install --upgrade '${pkg}' }`];
+        } else {
+            ensureVenvPip();
+            const safePkg = pkg.replace(/[^a-zA-Z0-9.@/_+-]/g, '');
+            const script = [
+                'set -e',
+                `if apt-cache show "${safePkg}" >/dev/null 2>&1; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${safePkg}";`,
+                `elif "${venvPip}" install --upgrade "${safePkg}"; then echo "Installed ${safePkg} via pip";`,
+                `else mkdir -p "${npmPrefix}" && npm install -g --prefix "${npmPrefix}" "${safePkg}"; fi`,
+            ].join(' ');
+            cmd = 'sh';
+            args = ['-c', script];
+        }
     } else if (method === 'github-release') {
         const binDir = path.join(ENGINES_ROOT, 'bin');
         fs.mkdirSync(binDir, { recursive: true });
