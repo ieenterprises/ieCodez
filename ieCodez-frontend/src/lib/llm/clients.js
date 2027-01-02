@@ -1117,7 +1117,7 @@ export class OpenClaudeClient extends BaseClient {
             : '';
         const previewBase = options.workspaceId ? `${BRIDGE_HTTP}/preview/projects/${options.workspaceId}/<relative-path>` : `${BRIDGE_HTTP}/preview/<relative-path>`;
         const previewExample = options.workspaceId ? `${BRIDGE_HTTP}/preview/projects/${options.workspaceId}/index.html` : `${BRIDGE_HTTP}/preview/index.html`;
-        const previewInstruction = `\n\n[Preview rule: Whenever you create or update a previewable website, game, or video in the workspace, always include a clickable markdown hyperlink using ${previewBase} (or the running http://localhost:<port> URL), e.g. [Open Preview](${previewExample}). Never tell the user to double-click a file.]`;
+        const previewInstruction = `\n\n[Preview rule: Whenever you create or update a previewable website, game, or video in the workspace, always include a clickable markdown hyperlink using ${previewBase} (or the running http://localhost:<port> URL), e.g. [Open Preview](${previewExample}). Never tell the user to double-click a file. If the user asks for an Android app (Kotlin / Jetpack Compose / Java), write the complete Android Studio project (settings.gradle.kts, build.gradle.kts, AndroidManifest.xml, MainActivity.kt, screens) AND also generate an interactive mobile-phone-frame preview.html mirroring every screen and flow so it can be tested via Open Preview in the Side Panel and exported as a .zip.]`;
         const messageWithPreviewHint = `${promptText}${invokedSection}${skillsSection}${mcpHint}${artifactHint}${previewInstruction}`;
 
         const sessionId = options.sessionId || 'openclaude-web-default';
