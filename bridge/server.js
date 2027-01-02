@@ -699,8 +699,50 @@ const server = http.createServer((req, res) => {
                 if (typeof m.content === 'string') {
                     oaiMessages.push({ role: m.role, content: m.content });
                 } else if (Array.isArray(m.content)) {
+                    const toolResults = m.content.filter(p => p.type === 'tool_result');
+                    const toolUses = m.content.filter(p => p.type === 'tool_use');
                     const textParts = m.content.filter(p => p.type === 'text').map(p => p.text || '').join('\n');
-                    oaiMessages.push({ role: m.role, content: textParts || '' });
+                    if (m.role === 'assistant' && toolUses.length) {
+                        oaiMessages.push({
+                            role: 'assistant',
+                            content: textParts || null,
+                            tool_calls: toolUses.map(tu => ({
+                                id: tu.id || `call_${Date.now()}`,
+                                type: 'function',
+                                function: { name: tu.name, arguments: JSON.stringify(tu.input || {}) },
+                            })),
+                        });
+                    } else if (toolResults.length) {
+                        for (const tr of toolResults) {
+                            const out = typeof tr.content === 'string' ? tr.content : JSON.stringify(tr.content || '');
+                            oaiMessages.push({ role: 'tool', tool_call_id: tr.tool_use_id, content: out });
+                        }
+                        if (textParts.trim()) oaiMessages.push({ role: m.role, content: textParts });
+                    } else {
+                        oaiMessages.push({ role: m.role, content: textParts || '' });
+                    }
+                }
+            }
+
+            const oaiTools = Array.isArray(body.tools) && body.tools.length
+                ? body.tools.filter(t => t?.name).map(t => ({
+                    type: 'function',
+                    function: {
+                        name: t.name,
+                        description: t.description || '',
+                        parameters: t.input_schema || { type: 'object', properties: {} },
+                    },
+                }))
+                : undefined;
+
+            let oaiToolChoice;
+            if (body.tool_choice && oaiTools) {
+                if (body.tool_choice.type === 'tool' && body.tool_choice.name) {
+                    oaiToolChoice = { type: 'function', function: { name: body.tool_choice.name } };
+                } else if (body.tool_choice.type === 'any') {
+                    oaiToolChoice = 'required';
+                } else if (body.tool_choice.type === 'auto') {
+                    oaiToolChoice = 'auto';
                 }
             }
 
@@ -715,6 +757,8 @@ const server = http.createServer((req, res) => {
                     messages: oaiMessages,
                     max_tokens: body.max_tokens || 4096,
                     ...(typeof body.temperature === 'number' ? { temperature: body.temperature } : {}),
+                    ...(oaiTools ? { tools: oaiTools } : {}),
+                    ...(oaiToolChoice ? { tool_choice: oaiToolChoice } : {}),
                     stream: false,
                 }),
             });
@@ -725,7 +769,23 @@ const server = http.createServer((req, res) => {
                 res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: data?.error?.message || JSON.stringify(data) } }));
                 return;
             }
-            const text = data?.choices?.[0]?.message?.content || '';
+            const choiceMsg = data?.choices?.[0]?.message || {};
+            const text = choiceMsg.content || '';
+            const toolCalls = Array.isArray(choiceMsg.tool_calls) ? choiceMsg.tool_calls : [];
+            const contentBlocks = [];
+            if (text) contentBlocks.push({ type: 'text', text });
+            for (const tc of toolCalls) {
+                let parsedInput = {};
+                try { parsedInput = JSON.parse(tc.function?.arguments || '{}'); } catch { parsedInput = {}; }
+                contentBlocks.push({
+                    type: 'tool_use',
+                    id: tc.id || `toolu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    name: tc.function?.name || 'tool',
+                    input: parsedInput,
+                });
+            }
+            if (!contentBlocks.length) contentBlocks.push({ type: 'text', text: '' });
+            const stopReason = toolCalls.length ? 'tool_use' : 'end_turn';
             const msgId = `msg_${Date.now()}`;
             const usage = {
                 input_tokens: data?.usage?.prompt_tokens || 0,
@@ -736,10 +796,18 @@ const server = http.createServer((req, res) => {
                 res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
                 const sendEvt = (evt, payload) => res.write(`event: ${evt}\ndata: ${JSON.stringify(payload)}\n\n`);
                 sendEvt('message_start', { type: 'message_start', message: { id: msgId, type: 'message', role: 'assistant', content: [], model: targetModel, stop_reason: null, usage } });
-                sendEvt('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
-                if (text) sendEvt('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
-                sendEvt('content_block_stop', { type: 'content_block_stop', index: 0 });
-                sendEvt('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage });
+                contentBlocks.forEach((blk, idx) => {
+                    if (blk.type === 'text') {
+                        sendEvt('content_block_start', { type: 'content_block_start', index: idx, content_block: { type: 'text', text: '' } });
+                        if (blk.text) sendEvt('content_block_delta', { type: 'content_block_delta', index: idx, delta: { type: 'text_delta', text: blk.text } });
+                        sendEvt('content_block_stop', { type: 'content_block_stop', index: idx });
+                    } else if (blk.type === 'tool_use') {
+                        sendEvt('content_block_start', { type: 'content_block_start', index: idx, content_block: { type: 'tool_use', id: blk.id, name: blk.name, input: {} } });
+                        sendEvt('content_block_delta', { type: 'content_block_delta', index: idx, delta: { type: 'input_json_delta', partial_json: JSON.stringify(blk.input || {}) } });
+                        sendEvt('content_block_stop', { type: 'content_block_stop', index: idx });
+                    }
+                });
+                sendEvt('message_delta', { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage });
                 sendEvt('message_stop', { type: 'message_stop' });
                 res.end();
             } else {
@@ -749,8 +817,8 @@ const server = http.createServer((req, res) => {
                     type: 'message',
                     role: 'assistant',
                     model: targetModel,
-                    content: [{ type: 'text', text }],
-                    stop_reason: 'end_turn',
+                    content: contentBlocks,
+                    stop_reason: stopReason,
                     stop_sequence: null,
                     usage,
                 }));
