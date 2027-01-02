@@ -1938,6 +1938,7 @@ const CUSTOM_ENGINES_FILE = path.join(ENGINES_ROOT, 'custom-engines.json');
 
 const DEFAULT_ENGINES = [
     { id: 'ffmpeg', name: 'FFmpeg', category: 'Video & Audio', command: 'ffmpeg', versionArgs: ['-version'], description: 'Renders, encodes, and mixes 180s+ MP4 motion videos, audio, and captions on CPU.', installHint: 'Installs FFmpeg binary or via winget/apt', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'Gyan.FFmpeg' : 'ffmpeg' },
+    { id: 'ie-image', name: 'ie-image (Qwen-Image)', category: 'Video & Audio', command: 'ie-image', versionArgs: ['--version'], description: 'Generates high-detail AI illustrations via ieCloudbase (Qwen-Image-3.0-Pro) using IECLOUDBASE_API_KEY.', installHint: 'Built-in ieCloudbase image generator CLI', installMethod: 'builtin', packageOrUrl: 'ie-image' },
     { id: 'edge-tts', name: 'edge-tts', category: 'Video & Audio', command: 'edge-tts', versionArgs: ['--version'], description: 'Generates natural neural voiceovers for reels and explainer videos on CPU.', installHint: 'Installs edge-tts via pip', installMethod: 'pip', packageOrUrl: 'edge-tts' },
     { id: 'whisper', name: 'Whisper', category: 'Video & Audio', command: 'whisper', versionArgs: ['--help'], probeTimeout: 10000, description: 'Transcribes audio and generates word-level .srt/.vtt captions.', installHint: 'Installs openai-whisper via pip', installMethod: 'pip', packageOrUrl: 'openai-whisper' },
     { id: 'blender', name: 'Blender', category: '3D & Games', command: 'blender', versionArgs: ['--version'], description: 'Headless 3D modeling, geometry nodes, PBR materials, and GLB/MP4 rendering.', installHint: 'Installs Blender into /data/engines/blender', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'BlenderFoundation.Blender' : 'blender' },
@@ -1952,7 +1953,7 @@ const DEFAULT_ENGINES = [
 ];
 
 function getExtraEnginePathDirs() {
-    const dirs = [];
+    const dirs = [path.join(__dirname, 'bin')];
     if (fs.existsSync(ENGINES_ROOT)) {
         dirs.push(ENGINES_ROOT);
         dirs.push(path.join(ENGINES_ROOT, 'bin'));
@@ -2089,7 +2090,7 @@ function getReadyEnginesPromptHint(disabledEngines = []) {
     const parts = [];
     if (enabled.length) {
         const summary = enabled.map(e => `${e.name} (${e.versionText}; cmd: ${e.resolvedCommand || e.command})`).join(', ');
-        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (all engines inherit the active ieCodez AI model via OPENAI_* and ANTHROPIC_* env vars; for Blender on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps; never run "tail -f" on background logs — use "tail -n 20" or "sleep"; link any created files via ${PUBLIC_URL}/preview/<file> or ${PUBLIC_URL}/preview/engines/<subpath>).`);
+        parts.push(`Available Execution Engines on Host: ${summary}. You CAN execute these enabled engines directly via Bash (all engines inherit the active ieCodez AI model via OPENAI_* and ANTHROPIC_* env vars; use "ie-image --prompt \\"...\\" --out scene1.png" to generate AI illustrations via Qwen-Image-3.0-Pro; for Blender on CPU use BLENDER_WORKBENCH with ~60-80 frames at 10-12fps; never run "tail -f" on background logs — use "tail -n 20" or "sleep"; link any created files via ${PUBLIC_URL}/preview/<file> or ${PUBLIC_URL}/preview/engines/<subpath>).`);
     } else {
         parts.push('Available Execution Engines on Host: NONE (all installed engines are currently toggled OFF / suspended by the user). Do NOT invoke any execution engine CLIs.');
     }
