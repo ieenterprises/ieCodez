@@ -39,6 +39,7 @@ function CodeBlock({ children }) {
 function isPreviewLink(href) {
     if (!href) return false;
     return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(href)
+        || /\/preview\//i.test(href)
         || /^(\.?\/)?[\w\-./]+\.(html?|mp4|webm|svg)(\?.*)?$/i.test(href);
 }
 

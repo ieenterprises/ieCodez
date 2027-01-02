@@ -8,13 +8,15 @@ import {
 } from 'lucide-react';
 import { TerminalPane } from './TerminalPane';
 import { PluginsView } from './PluginsView';
-import { formatSkillMarkdown } from '../lib/plugins';
-
-const BRIDGE_HTTP = 'http://127.0.0.1:3001';
+import { formatSkillMarkdown, BRIDGE_HTTP } from '../lib/plugins';
 
 function normalizeTargetUrl(raw) {
     const trimmed = (raw || '').trim();
     if (!trimmed) return '';
+    const localPreviewMatch = trimmed.match(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::3001)?(\/preview\/.*)$/i);
+    if (localPreviewMatch) {
+        return `${BRIDGE_HTTP}${localPreviewMatch[1]}`;
+    }
     if (/^https?:\/\//i.test(trimmed)) return trimmed;
     if (/^localhost(:\d+)?(\/.*)?$/i.test(trimmed) || /^127\.0\.0\.1(:\d+)?(\/.*)?$/.test(trimmed)) {
         return `http://${trimmed}`;
