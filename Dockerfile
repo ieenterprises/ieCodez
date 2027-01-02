@@ -29,7 +29,7 @@ RUN cd ieCodez && bun install
 
 # Copy bridge server
 COPY bridge ./bridge
-RUN chmod +x bridge/bin/ie-image bridge/bin/ie-image.mjs
+RUN chmod +x bridge/bin/ie-image bridge/bin/ie-image.mjs bridge/bin/ie-video bridge/bin/ie-video.mjs
 
 # Persistent storage directory (mounted as Render Disk at /data)
 RUN mkdir -p /data/engines
