@@ -1272,7 +1272,7 @@ function resolveProjectRoot(relPath) {
             basePrefix: inCli ? `ieCodez/${path.basename(resolved.p)}` : path.basename(resolved.p),
         };
     }
-    const SUB_DIRS = new Set(['src', 'dist', 'build', 'public', 'assets', 'pages', 'app']);
+    const SUB_DIRS = new Set(['src', 'dist', 'build', 'public', 'assets', 'pages', 'app', 'frontend', 'client', 'web', 'ui', 'backend', 'server', 'api']);
     let projectDir = fileDir;
     while (projectDir !== baseRoot && SUB_DIRS.has(path.basename(projectDir).toLowerCase())) {
         const parent = path.dirname(projectDir);
