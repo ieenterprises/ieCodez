@@ -616,6 +616,14 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    if (reqUrl.pathname === '/mcp/ara3d' && req.method === 'POST') {
+        handleAra3dMcpRpc(req, res).catch(err => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: err?.message || 'Ara 3D MCP error' } }));
+        });
+        return;
+    }
+
     if (reqUrl.pathname === '/api/engines' && (req.method === 'GET' || req.method === 'POST')) {
         handleScanEngines(res).catch(err => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -2099,6 +2107,81 @@ async function handleComposioMcpRpc(req, res, reqUrl) {
     res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } }));
 }
 
+let ara3dMcpChild = null;
+let ara3dMcpBuffer = '';
+const ara3dPending = new Map();
+let ara3dSeq = 1;
+
+function ensureAra3dMcpProcess() {
+    if (ara3dMcpChild && !ara3dMcpChild.killed) return ara3dMcpChild;
+    const extraDirs = getExtraEnginePathDirs();
+    const env = {
+        ...process.env,
+        PATH: `${extraDirs.join(path.delimiter)}${path.delimiter}${process.env.PATH || ''}`,
+    };
+    const hasLocalAra3d = commandExistsInDirs(process.platform === 'win32' ? 'ara3d.cmd' : 'ara3d', extraDirs);
+    const cmd = hasLocalAra3d ? 'ara3d' : 'npx';
+    const args = hasLocalAra3d ? ['mcp'] : ['-y', 'ara3d', 'mcp'];
+    const child = spawn(cmd, args, { env, stdio: ['pipe', 'pipe', 'pipe'], shell: process.platform === 'win32' });
+    ara3dMcpBuffer = '';
+    child.stdout.on('data', chunk => {
+        ara3dMcpBuffer += chunk.toString();
+        const lines = ara3dMcpBuffer.split(/\r?\n/);
+        ara3dMcpBuffer = lines.pop() || '';
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+                const msg = JSON.parse(trimmed);
+                if (msg.id !== undefined && ara3dPending.has(msg.id)) {
+                    const { resolve, timer } = ara3dPending.get(msg.id);
+                    clearTimeout(timer);
+                    ara3dPending.delete(msg.id);
+                    resolve(msg);
+                }
+            } catch { /* ignore non-JSON lines */ }
+        }
+    });
+    child.once('exit', () => {
+        if (ara3dMcpChild === child) ara3dMcpChild = null;
+        for (const [id, entry] of ara3dPending.entries()) {
+            clearTimeout(entry.timer);
+            entry.reject(new Error('ara3d MCP process exited'));
+            ara3dPending.delete(id);
+        }
+    });
+    ara3dMcpChild = child;
+    return child;
+}
+
+function callAra3dStdio(rpcPayload) {
+    return new Promise((resolve, reject) => {
+        const child = ensureAra3dMcpProcess();
+        const internalId = ara3dSeq++;
+        const msg = { ...rpcPayload, id: internalId };
+        const timer = setTimeout(() => {
+            ara3dPending.delete(internalId);
+            reject(new Error('Timed out waiting for ara3d MCP'));
+        }, 45000);
+        ara3dPending.set(internalId, { resolve, reject, timer });
+        child.stdin.write(`${JSON.stringify(msg)}\n`);
+    });
+}
+
+async function handleAra3dMcpRpc(req, res) {
+    const rpc = await readJsonBody(req);
+    const id = rpc?.id ?? null;
+    const method = rpc?.method || '';
+    if (method === 'notifications/initialized' || id === null) {
+        res.writeHead(202);
+        res.end();
+        return;
+    }
+    const resp = await callAra3dStdio(rpc);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ...resp, id }));
+}
+
 // ---- Execution Engines (Persistent /data/engines or local engines/) ----
 const ENGINES_ROOT = process.env.ENGINES_DIR || (process.platform === 'win32' ? path.join(DEFAULT_CWD, 'engines') : '/data/engines');
 const CUSTOM_ENGINES_FILE = path.join(ENGINES_ROOT, 'custom-engines.json');
@@ -2110,6 +2193,7 @@ const DEFAULT_ENGINES = [
     { id: 'edge-tts', name: 'edge-tts', category: 'Video & Audio', command: 'edge-tts', versionArgs: ['--version'], description: 'Generates natural neural voiceovers for reels and explainer videos on CPU.', installHint: 'Installs edge-tts via pip', installMethod: 'pip', packageOrUrl: 'edge-tts' },
     { id: 'whisper', name: 'Whisper', category: 'Video & Audio', command: 'whisper', versionArgs: ['--help'], probeTimeout: 10000, description: 'Transcribes audio and generates word-level .srt/.vtt captions.', installHint: 'Installs openai-whisper via pip', installMethod: 'pip', packageOrUrl: 'openai-whisper' },
     { id: 'blender', name: 'Blender', category: '3D & Games', command: 'blender', versionArgs: ['--version'], description: 'Headless 3D modeling, geometry nodes, PBR materials, and GLB/MP4 rendering.', installHint: 'Installs Blender into /data/engines/blender', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'BlenderFoundation.Blender' : 'blender' },
+    { id: 'ara3d', name: 'Ara 3D Gen (ara3d)', category: '3D & Games', command: 'ara3d', versionArgs: ['--help'], probeTimeout: 5000, description: 'Generates rigged, animated 3D human characters (GLB/FBX, 283 animations, lip-sync, 78 presets) on CPU.', installHint: 'Installs ara3d CLI from npm into /data/engines/npm-global', installMethod: 'npm', packageOrUrl: 'ara3d' },
     { id: 'godot', name: 'Godot Engine', category: '3D & Games', command: 'godot', altCommands: ['godot3', 'godot4', 'godot-headless'], versionArgs: ['--version'], description: '2D and 3D game engine CLI for exporting and testing Godot projects.', installHint: 'Installs Godot headless/CLI', installMethod: process.platform === 'win32' ? 'winget' : 'apt', packageOrUrl: process.platform === 'win32' ? 'GodotEngine.GodotEngine' : 'godot3' },
     { id: 'ghidra', name: 'Ghidra (Headless)', category: 'Reverse Engineering', command: 'analyzeHeadless', altCommands: ['ghidra'], versionArgs: ['--help'], probeTimeout: 6000, description: 'NSA software reverse-engineering engine for binary decompilation and analysis.', installHint: 'Installs Ghidra from GitHub releases into /data/engines/ghidra (requires Java)', installMethod: process.platform === 'win32' ? 'winget' : 'github-release', packageOrUrl: process.platform === 'win32' ? 'NationalSecurityAgency.Ghidra' : 'NationalSecurityAgency/ghidra' },
     { id: 'jadx', name: 'jadx', category: 'Reverse Engineering', command: 'jadx', versionArgs: ['--version'], probeTimeout: 6000, description: 'Decompiles Android APK / DEX files into readable Java/Kotlin source.', installHint: 'Installs jadx from GitHub releases into /data/engines/jadx (requires Java)', installMethod: process.platform === 'win32' ? 'winget' : 'github-release', packageOrUrl: process.platform === 'win32' ? 'Skylot.jadx' : 'skylot/jadx' },
